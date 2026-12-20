@@ -31,7 +31,7 @@ _Avoid_: League software, consumer, client, backend
 ## Darts
 
 **Throw**:
-A single dart that has landed in the **Board**, together with its **Score**.
+A single dart that has landed in the **Board** or its **Surround**, together with its **Score**.
 _Avoid_: Shot, dart (when the event is meant rather than the object)
 
 **Score**:
@@ -53,8 +53,12 @@ The distinct scoring area a dart lands in: the double, outer single, treble or i
 _Avoid_: Ring, zone, area
 
 **Outside**:
-The **Bed** of a dart that is in the board but beyond the double ring; it scores nothing.
+The **Bed** of a dart that is beyond the double ring, whether in the board or in its **Surround**; it scores nothing.
 _Avoid_: Miss, dead zone, off-board
+
+**Surround**:
+The ring around the board face that catches darts which miss it. A dart stuck in it is a **Throw** with **Bed** **Outside**.
+_Avoid_: Catch ring, board protector
 
 **Outer single**:
 The single **Bed** of a **Segment** between the treble and the double.

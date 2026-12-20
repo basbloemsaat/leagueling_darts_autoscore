@@ -27,7 +27,7 @@ class Bed(StrEnum):
     OUTER_BULL = "outer_bull"
     BULL = "bull"
     OUTSIDE = "outside"
-    """In the board but beyond the double ring; scores nothing."""
+    """Beyond the double ring, in the board or its Surround; scores nothing."""
 
     @property
     def multiplier(self) -> int:

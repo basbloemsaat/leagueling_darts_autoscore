@@ -32,7 +32,7 @@ User-Agent: ochewatch/0.1.0
 | `multiplier`   | 0–3                 | 0 for `outside`, 2 for `double` and `bull`, 3 for `treble`, otherwise 1. |
 | `points`       | 0–60                | `segment` × `multiplier`. |
 
-`multiplier` and `points` are derived from `segment` and `bed`, and are included so a Scorekeeper doesn't have to know board rules. `outer_bull` and `bull` always have segment 25. For `outside` (in the board, beyond the double ring), `segment` is the wedge the dart is in, and `points` is 0.
+`multiplier` and `points` are derived from `segment` and `bed`, and are included so a Scorekeeper doesn't have to know board rules. `outer_bull` and `bull` always have segment 25. For `outside` (beyond the double ring, in the board or in a surround around it), `segment` is the wedge the dart is in, and `points` is 0.
 
 ## Response
 
