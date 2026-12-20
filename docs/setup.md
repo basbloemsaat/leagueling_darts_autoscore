@@ -1,0 +1,102 @@
+# Setting up a Board's computer
+
+How to install ochewatch on the computer attached to a Board's cameras, so it starts by itself when the computer is switched on. This works on a NUC or similar x86-64 mini PC, or a Raspberry Pi 5, running a Linux distribution with systemd, such as Debian or Ubuntu.
+
+The computer is assumed to be on the venue network already (see [ADR 0009](adr/0009-configured-through-web-interface.md)). Everything after installation is done from a phone or laptop through ochewatch's web interface.
+
+## Cameras
+
+Plug each camera into its own USB port on the computer itself, not into a shared hub. Webcams reserve a fixed share of USB bandwidth when they start, and three of them on one hub can leave the third without enough to start at 720p.
+
+ochewatch identifies cameras by the port they're plugged into, so a camera stays in its slot across reboots as long as nobody swaps the cables. Label the cables with their port, so they go back in the same place after the rig has been moved.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) and a copy of the ochewatch repository on the computer:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh    # installs uv for your user
+git clone <repository URL> ochewatch
+cd ochewatch
+```
+
+Install ochewatch, together with its own copy of Python, into `/opt/ochewatch`:
+
+```sh
+sudo env UV_TOOL_DIR=/opt/ochewatch/tools UV_TOOL_BIN_DIR=/opt/ochewatch/bin \
+    UV_PYTHON_INSTALL_DIR=/opt/ochewatch/python \
+    "$(command -v uv)" tool install --managed-python --python 3.12 .
+```
+
+This takes about 320 MB, mostly OpenCV and Python. Everything ochewatch runs lives under `/opt/ochewatch`, so the service doesn't depend on any user's home directory or on the distribution's Python version.
+
+Install the service and start it:
+
+```sh
+sudo cp deploy/ochewatch.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now ochewatch
+```
+
+The service runs as a throwaway user of its own, with access to the cameras but not to anyone's files. It starts when the computer boots, and is restarted if it ever crashes.
+
+If the computer has a firewall, open the web interface's port to the venue network. With ufw:
+
+```sh
+sudo ufw allow 8080/tcp
+```
+
+## First use
+
+Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's name or IP address (`hostname -I` shows the address).
+
+1. **Choose the admin password straight away.** Until one is set, whoever opens the interface first gets to choose it.
+2. Set the **Board number**.
+3. Assign the three **cameras**. They're listed by name and the USB port they're plugged into. Check the live images to see which camera is which.
+4. Choose the **camera resolution**. 1280×720 is the default; use a lower one only if a camera can't keep up.
+5. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
+
+Settings take effect straight away, without a restart.
+
+## Day to day
+
+```sh
+systemctl status ochewatch          # is it running?
+journalctl -u ochewatch -f          # follow the log
+sudo systemctl restart ochewatch    # restart it
+```
+
+Settings, the admin password and Recordings are kept in `/var/lib/ochewatch`. Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. Download Recordings from the web interface and delete them there once they're copied off.
+
+**Forgotten admin password:** delete the password file and restart. The next person to open the web interface chooses a new one, so open it yourself right away.
+
+```sh
+sudo rm /var/lib/ochewatch/admin-password
+sudo systemctl restart ochewatch
+```
+
+## Updating
+
+Restarting stops a Recording in progress (what was recorded so far is kept), so update when the Board isn't recording:
+
+```sh
+cd ochewatch
+git pull
+sudo env UV_TOOL_DIR=/opt/ochewatch/tools UV_TOOL_BIN_DIR=/opt/ochewatch/bin \
+    UV_PYTHON_INSTALL_DIR=/opt/ochewatch/python \
+    "$(command -v uv)" tool install --reinstall --managed-python --python 3.12 .
+sudo cp deploy/ochewatch.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart ochewatch
+```
+
+## Uninstalling
+
+```sh
+sudo systemctl disable --now ochewatch
+sudo rm /etc/systemd/system/ochewatch.service
+sudo systemctl daemon-reload
+sudo rm -rf /opt/ochewatch
+```
+
+This leaves the settings and Recordings, in `/var/lib/private/ochewatch`; delete that too to remove everything.

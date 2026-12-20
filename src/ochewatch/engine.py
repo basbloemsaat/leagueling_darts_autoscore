@@ -1,0 +1,329 @@
+"""The engine for one Board: cameras, change detection and Recording.
+
+A processing thread takes a FrameSet from the cameras ``PROCESSING_FPS``
+times a second, runs change detection on it and offers it to the current
+Recording. Settings can be changed while it runs; cameras are only reopened
+if their own settings changed.
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from ochewatch._version import __version__
+from ochewatch.camera import Camera, CameraState, Frame, FrameSet, open_camera
+from ochewatch.change import Change, ChangeDetector, DetectorConfig
+from ochewatch.recording import (
+    Recorder,
+    RecordingError,
+    RecordingInfo,
+    delete,
+    find,
+    list_recordings,
+)
+from ochewatch.settings import CAMERA_SLOTS, Settings, format_resolution, save
+from ochewatch.throw import format_timestamp
+
+log = logging.getLogger(__name__)
+
+PROCESSING_FPS = 10.0
+STALE_FRAME = 1.0
+"""A camera whose latest frame is older than this many seconds counts as having none."""
+RECENT_CHANGES = 20
+
+CameraFactory = Callable[[str, tuple[int, int]], Camera | None]
+
+
+class EngineError(Exception):
+    """A request the engine can't carry out right now; the message is meant for a person."""
+
+
+class NotFound(EngineError):
+    """There's no such Recording."""
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeSummary:
+    id: int
+    change: Change
+
+    def to_json(self) -> dict[str, Any]:
+        c = self.change
+        return {
+            "id": self.id,
+            "kind": c.kind.value,
+            "started": format_timestamp(c.started),
+            "settled": format_timestamp(c.settled),
+            "cameras": [
+                None if cam is None else {"changed": cam.changed, "motion": cam.motion,
+                                          "box": list(cam.box) if cam.box else None}
+                for cam in c.cameras
+            ],
+        }
+
+
+class Engine:
+    def __init__(
+        self,
+        settings: Settings,
+        data_dir: Path,
+        settings_path: Path | None = None,
+        camera_factory: CameraFactory = open_camera,
+        detector_config: DetectorConfig | None = None,
+    ) -> None:
+        self.data_dir = data_dir
+        self.recordings_dir = data_dir / "recordings"
+        self._settings_path = settings_path
+        self._camera_factory = camera_factory
+        self._lock = threading.Lock()
+        self._settings = settings
+        self._cameras: list[Camera | None] = [None] * CAMERA_SLOTS
+        self._detector = ChangeDetector(CAMERA_SLOTS, detector_config)
+        self._detector_reset = False
+        """Set when cameras change, so the processing thread starts detection afresh."""
+        self._recorder: Recorder | None = None
+        self._changes: deque[ChangeSummary] = deque(maxlen=RECENT_CHANGES)
+        self._change_count = 0
+        self._listeners: list[Callable[[Change], None]] = []
+        self._processing_fps: float | None = None
+        self._started_at = time.monotonic()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    # Lifecycle
+
+    def start(self) -> None:
+        self._open_cameras(range(CAMERA_SLOTS))
+        self._thread = threading.Thread(target=self._run, name="engine", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+        with self._lock:
+            recorder, self._recorder = self._recorder, None
+            cameras, self._cameras = self._cameras, [None] * CAMERA_SLOTS
+        if recorder is not None:
+            recorder.stop("ochewatch stopped")
+        for camera in cameras:
+            if camera is not None:
+                camera.close()
+
+    def on_change(self, listener: Callable[[Change], None]) -> None:
+        """Calls ``listener`` from the processing thread for every Change."""
+        self._listeners.append(listener)
+
+    # Settings
+
+    @property
+    def settings(self) -> Settings:
+        with self._lock:
+            return self._settings
+
+    def update_settings(self, settings: Settings) -> None:
+        """Saves ``settings`` and puts them into effect."""
+        with self._lock:
+            old = self._settings
+            cameras_changed = old.resolution != settings.resolution or old.cameras != settings.cameras
+            if cameras_changed and self._recorder is not None:
+                raise EngineError("stop the Recording before changing cameras")
+            if settings.board_number != old.board_number and self._recorder is not None:
+                raise EngineError("stop the Recording before changing the Board number")
+            if self._settings_path is not None:
+                save(self._settings_path, settings)
+            self._settings = settings
+        log.info("settings changed: %s", settings.to_dict())
+        if cameras_changed:
+            slots = [
+                i for i in range(CAMERA_SLOTS)
+                if old.resolution != settings.resolution or old.cameras[i] != settings.cameras[i]
+            ]
+            self._open_cameras(slots)
+
+    def _open_cameras(self, slots) -> None:
+        settings = self.settings
+        replaced = []
+        for slot in slots:
+            camera = self._camera_factory(settings.cameras[slot], settings.resolution)
+            with self._lock:
+                replaced.append(self._cameras[slot])
+                self._cameras[slot] = camera
+                self._detector_reset = True
+        for camera in replaced:
+            if camera is not None:
+                camera.close()
+
+    # Frames
+
+    def latest_frame(self, slot: int) -> Frame | None:
+        with self._lock:
+            camera = self._cameras[slot]
+        return camera.latest() if camera is not None else None
+
+    def _frame_set(self) -> FrameSet:
+        now = time.monotonic()
+        with self._lock:
+            cameras = list(self._cameras)
+        frames = []
+        for camera in cameras:
+            frame = camera.latest() if camera is not None else None
+            frames.append(frame if frame is not None and now - frame.captured_at <= STALE_FRAME else None)
+        return FrameSet(datetime.now(UTC), now, tuple(frames))
+
+    def _run(self) -> None:
+        interval = 1 / PROCESSING_FPS
+        next_tick = time.monotonic()
+        last = None
+        while not self._stop.wait(max(0.0, next_tick - time.monotonic())):
+            now = time.monotonic()
+            next_tick = max(next_tick + interval, now - interval)
+            if last is not None:
+                fps = 1 / max(now - last, 1e-6)
+                self._processing_fps = fps if self._processing_fps is None else 0.9 * self._processing_fps + 0.1 * fps
+            last = now
+            try:
+                self._process(self._frame_set())
+            except Exception:
+                log.exception("processing failed")
+
+    def _process(self, frames: FrameSet) -> None:
+        with self._lock:
+            if self._detector_reset:
+                self._detector.reset()
+                self._detector_reset = False
+            recorder = self._recorder
+        change = self._detector.feed(frames)
+        if recorder is not None:
+            if recorder.status().stopped:
+                self._finish_recording(recorder)
+            else:
+                recorder.offer(frames)
+                if change is not None:
+                    recorder.add_change(change)
+        if change is not None:
+            with self._lock:
+                self._change_count += 1
+                self._changes.appendleft(ChangeSummary(self._change_count, change))
+            log.info("%s (%s)", change.kind.value, ", ".join(
+                "-" if c is None else f"{c.changed:.2%}" for c in change.cameras))
+            for listener in self._listeners:
+                try:
+                    listener(change)
+                except Exception:
+                    log.exception("change listener failed")
+
+    # Recordings
+
+    def start_recording(self) -> str:
+        settings = self.settings
+        with self._lock:
+            if self._recorder is not None:
+                raise EngineError(f"already recording ({self._recorder.name})")
+            if not any(self._cameras):
+                raise EngineError("there are no cameras to record")
+            started = datetime.now(UTC).astimezone()
+            name = f"board{settings.board_number}-{started:%Y%m%d-%H%M%S}"
+            try:
+                self._recorder = Recorder(
+                    self.recordings_dir,
+                    name,
+                    {
+                        "board_number": settings.board_number,
+                        "resolution": format_resolution(settings.resolution),
+                        "cameras": list(settings.cameras),
+                    },
+                    CAMERA_SLOTS,
+                )
+            except RecordingError as e:
+                raise EngineError(str(e)) from None
+        return name
+
+    def stop_recording(self) -> RecordingInfo:
+        with self._lock:
+            recorder = self._recorder
+        if recorder is None:
+            raise EngineError("not recording")
+        self._finish_recording(recorder)
+        return next(i for i in self.recordings() if i.name == recorder.name)
+
+    def _finish_recording(self, recorder: Recorder) -> None:
+        recorder.stop()
+        with self._lock:
+            if self._recorder is recorder:
+                self._recorder = None
+
+    def recordings(self) -> list[RecordingInfo]:
+        return list_recordings(self.recordings_dir)
+
+    def recording_path(self, name: str) -> Path:
+        with self._lock:
+            if self._recorder is not None and self._recorder.name == name:
+                raise EngineError("stop the Recording before downloading it")
+        try:
+            return find(self.recordings_dir, name)
+        except RecordingError as e:
+            raise NotFound(str(e)) from None
+
+    def delete_recording(self, name: str) -> None:
+        with self._lock:
+            if self._recorder is not None and self._recorder.name == name:
+                raise EngineError("stop the Recording before deleting it")
+        try:
+            delete(self.recordings_dir, name)
+        except RecordingError as e:
+            raise NotFound(str(e)) from None
+        log.info("deleted Recording %s", name)
+
+    # Status
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            settings = self._settings
+            cameras = list(self._cameras)
+            changes = list(self._changes)
+            recorder = self._recorder
+        camera_status = []
+        for slot, camera in enumerate(cameras):
+            entry: dict[str, Any] = {"slot": slot + 1, "device": settings.cameras[slot]}
+            if camera is None:
+                entry["state"] = "unassigned"
+            else:
+                s = camera.status()
+                entry.update(
+                    state=s.state.value, width=s.width, height=s.height,
+                    fps=None if s.fps is None else round(s.fps, 1), error=s.error,
+                )
+            camera_status.append(entry)
+        recording = None
+        if recorder is not None:
+            r = recorder.status()
+            recording = {
+                "name": r.name, "started": format_timestamp(r.started), "frames": r.frames,
+                "dropped": r.dropped, "bytes": r.bytes,
+            }
+        self.recordings_dir.mkdir(parents=True, exist_ok=True)
+        fps = self._processing_fps
+        return {
+            "version": __version__,
+            "board_number": settings.board_number,
+            "uptime": round(time.monotonic() - self._started_at),
+            "cameras": camera_status,
+            "cameras_running": sum(c["state"] == CameraState.RUNNING for c in camera_status),
+            "detector": {
+                "state": self._detector.state.value,
+                "processing_fps": None if fps is None else round(fps, 1),
+            },
+            "changes": [c.to_json() for c in changes],
+            "recording": recording,
+            "disk_free": shutil.disk_usage(self.recordings_dir).free,
+        }

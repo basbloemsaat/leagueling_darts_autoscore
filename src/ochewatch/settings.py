@@ -1,0 +1,169 @@
+"""Engine settings, stored in a TOML file and changed through the web interface.
+
+See ADR 0009. The file looks like this::
+
+    board_number = 3
+
+    [scorekeeper]
+    url = "http://localhost:12345/score/{boardnumber}"
+
+    [cameras]
+    resolution = "1280x720"
+    devices = ["/dev/v4l/by-path/...-video-index0", "", ""]
+
+The same structure, as JSON, is what the web interface reads and writes.
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import tomli_w
+
+from ochewatch.report import DEFAULT_URL, ConfigError, ReporterConfig
+
+CAMERA_SLOTS = 3
+"""Cameras in the reference rig (ADR 0001). A slot may be left empty."""
+
+RESOLUTIONS = ((640, 480), (800, 600), (960, 540), (1280, 720))
+"""Camera resolutions that can be chosen (ADR 0005)."""
+
+SYNTHETIC_DEVICE = "synthetic"
+"""A made-up camera for development; may be used in several slots."""
+
+
+class SettingsError(ValueError):
+    """Settings that can't be used, with a message meant for a person."""
+
+
+def format_resolution(resolution: tuple[int, int]) -> str:
+    return f"{resolution[0]}x{resolution[1]}"
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    board_number: int = 1
+    scorekeeper_url: str = DEFAULT_URL
+    resolution: tuple[int, int] = (1280, 720)
+    cameras: tuple[str, ...] = ("",) * CAMERA_SLOTS
+    """The device for each camera slot, or "" for none."""
+
+    def __post_init__(self) -> None:
+        if not _is_int(self.board_number) or not 0 <= self.board_number <= 9999:
+            raise SettingsError(f"Board number must be a whole number from 0 to 9999, got {self.board_number!r}")
+        try:
+            ReporterConfig(self.board_number, url=self.scorekeeper_url).resolved_url()
+        except ConfigError as e:
+            raise SettingsError(str(e)) from None
+        if tuple(self.resolution) not in RESOLUTIONS:
+            choices = ", ".join(map(format_resolution, RESOLUTIONS))
+            raise SettingsError(f"resolution must be one of {choices}, got {self.resolution!r}")
+        if len(self.cameras) != CAMERA_SLOTS or not all(isinstance(c, str) for c in self.cameras):
+            raise SettingsError(f"there must be exactly {CAMERA_SLOTS} camera devices (use \"\" for none)")
+        cameras = tuple(c.strip() for c in self.cameras)
+        in_use = [c for c in cameras if c and c != SYNTHETIC_DEVICE]
+        if len(in_use) != len(set(in_use)):
+            raise SettingsError("each camera device can only be used in one slot")
+        object.__setattr__(self, "resolution", tuple(self.resolution))
+        object.__setattr__(self, "cameras", cameras)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "board_number": self.board_number,
+            "scorekeeper": {"url": self.scorekeeper_url},
+            "cameras": {
+                "resolution": format_resolution(self.resolution),
+                "devices": list(self.cameras),
+            },
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any, base: Settings | None = None) -> Settings:
+        """Parses the structure written by ``to_dict``. Missing values are
+        taken from ``base``, or are the defaults."""
+        defaults = base or cls()
+        root = _Table(data, "settings")
+        scorekeeper = _Table(root.pop("scorekeeper", {}), "[scorekeeper]")
+        cameras = _Table(root.pop("cameras", {}), "[cameras]")
+        board_number = root.pop("board_number", defaults.board_number)
+        url = scorekeeper.pop("url", defaults.scorekeeper_url)
+        resolution = cameras.pop("resolution", format_resolution(defaults.resolution))
+        devices = cameras.pop("devices", list(defaults.cameras))
+        for table in (root, scorekeeper, cameras):
+            table.reject_leftovers()
+
+        if not isinstance(url, str):
+            raise SettingsError(f"Scorekeeper URL must be text, got {url!r}")
+        if not isinstance(resolution, str):
+            raise SettingsError(f"resolution must be text such as \"1280x720\", got {resolution!r}")
+        if not isinstance(devices, list):
+            raise SettingsError(f"camera devices must be a list, got {devices!r}")
+        return cls(
+            board_number=board_number,
+            scorekeeper_url=url.strip(),
+            resolution=_parse_resolution(resolution),
+            cameras=tuple(devices),
+        )
+
+
+class _Table:
+    def __init__(self, data: Any, name: str) -> None:
+        if not isinstance(data, dict):
+            raise SettingsError(f"{name} must be a table, got {data!r}")
+        self.data = dict(data)
+        self.name = name
+
+    def pop(self, key: str, default: Any) -> Any:
+        return self.data.pop(key, default)
+
+    def reject_leftovers(self) -> None:
+        if self.data:
+            raise SettingsError(f"unknown setting in {self.name}: {', '.join(sorted(self.data))}")
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _parse_resolution(text: str) -> tuple[int, int]:
+    width, sep, height = text.strip().lower().partition("x")
+    if not (sep and width.isdigit() and height.isdigit()):
+        raise SettingsError(f"resolution must look like \"1280x720\", got {text!r}")
+    return int(width), int(height)
+
+
+def load(path: Path) -> Settings:
+    """Reads settings from ``path``; the defaults if it doesn't exist yet."""
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        return Settings()
+    except tomllib.TOMLDecodeError as e:
+        raise SettingsError(f"{path}: {e}") from None
+    try:
+        return Settings.from_dict(data)
+    except SettingsError as e:
+        raise SettingsError(f"{path}: {e}") from None
+
+
+def save(path: Path, settings: Settings) -> None:
+    """Writes ``settings`` to ``path`` atomically, so a crash never leaves half a file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "# ochewatch settings. Normally changed through the web interface.\n\n"
+    text += tomli_w.dumps(settings.to_dict())
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise

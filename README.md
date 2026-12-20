@@ -22,19 +22,42 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 6. Multi-camera fusion and the end-to-end pipeline
 7. Evaluate against the 97% target on unseen boards
 
+## Running
+
+```sh
+uv run ochewatch run
+```
+
+This starts the engine and its web interface on port 8080, reachable from the venue network (`--listen 127.0.0.1:8080` keeps it on the box). Everything is set up from there: the Board number, the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
+
+To install ochewatch on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
+
+Settings, the admin password and Recordings are kept in `~/.local/share/ochewatch` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
+
+ochewatch doesn't score darts yet (roadmap steps 4–6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling. See [docs/recording-format.md](docs/recording-format.md).
+
 ## Development
 
 Requires Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv run pytest
+uvx ruff check
+
+# Try the engine without cameras: set every camera to "synthetic" in the web
+# interface, or start from a settings file that does.
+mkdir -p /tmp/ochewatch && printf '[cameras]\ndevices = ["synthetic", "synthetic", "synthetic"]\n' > /tmp/ochewatch/settings.toml
+uv run ochewatch run --data-dir /tmp/ochewatch    # then open http://localhost:8080/
+
+# Replay a Recording through change detection:
+uv run ochewatch detect /tmp/ochewatch/recordings/board1-20261220-213000
 
 # Try the reporting client against the test Scorekeeper:
 uv run test-scorekeeper
 uv run python examples/fake_throws.py --board 3 --count 9
 ```
 
-The JSON that ochewatch POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
+A video file can also be used as a camera, which is handy for trying out footage. The JSON that ochewatch POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
 
 ## License
 

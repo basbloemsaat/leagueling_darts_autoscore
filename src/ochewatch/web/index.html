@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ochewatch</title>
+<style>
+  :root { --bg: #f4f4f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #ddd;
+          --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --card: #222225; --text: #ececee; --muted: #9a9aa0; --line: #37373b;
+            --accent: #4c8dff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .75rem 1rem;
+           background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+  @media (max-width: 600px) { header { position: static; } }
+  header h1 { margin: 0; font-size: 1.2rem; }
+  header .spacer { flex: 1; }
+  main { max-width: 1200px; margin: 0 auto; padding: 1rem; display: grid; gap: 1rem; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+  section > h2 { margin: 0 0 .75rem; font-size: 1.05rem; }
+  .cameras { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .camera h3 { margin: 0 0 .25rem; font-size: 1rem; }
+  .preview { position: relative; background: #000; aspect-ratio: 16 / 9; border-radius: 4px; overflow: hidden;
+             display: flex; align-items: center; justify-content: center; color: #aaa; }
+  .preview img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .preview .box { position: absolute; border: 2px solid #ffd33d; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+  .muted { color: var(--muted); }
+  .small { font-size: .85rem; }
+  .pill { display: inline-block; padding: .05rem .5rem; border-radius: 999px; font-size: .8rem;
+          border: 1px solid currentColor; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; font-size: .85rem; color: var(--muted); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  form { display: grid; gap: .6rem; }
+  label { display: grid; gap: .2rem; font-size: .9rem; }
+  input, select, button { font: inherit; color: inherit; }
+  input, select { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); width: 100%; }
+  button { padding: .4rem .9rem; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent);
+           color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .error { color: var(--bad); min-height: 1.2em; }
+  #admin form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  #admin input { width: 12rem; }
+  details summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ochewatch <span id="board" class="muted"></span></h1>
+  <span id="health" class="pill">connecting…</span>
+  <span class="spacer"></span>
+  <div id="admin"></div>
+</header>
+<main>
+  <section>
+    <h2>Cameras</h2>
+    <div class="cameras" id="cameras"></div>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>Activity</h2>
+      <p class="muted small" id="detector"></p>
+      <table>
+        <thead><tr><th>Time</th><th>What</th><th>Changed per camera</th></tr></thead>
+        <tbody id="changes"></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Recordings</h2>
+      <fieldset class="admin-only">
+        <div class="row">
+          <button id="record-start">Start recording</button>
+          <button id="record-stop" class="danger">Stop recording</button>
+          <span id="recording" class="small"></span>
+        </div>
+      </fieldset>
+      <p class="error" id="recording-error"></p>
+      <table>
+        <thead><tr><th>Recording</th><th>Length</th><th class="num">Size</th><th></th></tr></thead>
+        <tbody id="recordings"></tbody>
+      </table>
+      <p class="muted small" id="disk"></p>
+    </section>
+  </div>
+
+  <section>
+    <h2>Settings</h2>
+    <form id="settings">
+      <fieldset class="admin-only">
+        <div class="two">
+          <div style="display: grid; gap: .6rem">
+            <label>Board number <input name="board_number" type="number" min="0" max="9999" required></label>
+            <label>Scorekeeper URL <input name="url" required>
+              <span class="muted small">{boardnumber} is replaced by the Board number. Only http:// is supported.</span></label>
+            <label>Camera resolution <select name="resolution"></select></label>
+          </div>
+          <div style="display: grid; gap: .6rem">
+            <label>Camera 1 <input name="camera1" list="devices" placeholder="none"></label>
+            <label>Camera 2 <input name="camera2" list="devices" placeholder="none"></label>
+            <label>Camera 3 <input name="camera3" list="devices" placeholder="none"></label>
+            <span class="muted small">Pick a camera by the USB port it's plugged into, a video file, or
+              "synthetic" for a made-up board. Leave empty for no camera.</span>
+          </div>
+        </div>
+        <div class="row" style="margin-top: .75rem">
+          <button type="submit">Save</button>
+          <button type="button" class="secondary" id="settings-reset">Undo changes</button>
+          <span id="settings-message" class="small"></span>
+        </div>
+      </fieldset>
+      <p class="muted small" id="settings-locked">Log in as admin to change settings.</p>
+    </form>
+    <datalist id="devices"></datalist>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (selector) => document.querySelector(selector);
+const KINDS = { throw: "Throw", takeout: "Takeout", scene: "Lighting changed or camera moved" };
+let status = null;
+let settingsDirty = false;
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) e.append(c);
+  return e;
+}
+
+async function api(method, path, body) {
+  const options = { method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+const time = (iso) => new Date(iso).toLocaleTimeString();
+const dateTime = (iso) => new Date(iso).toLocaleString([], { dateStyle: "short", timeStyle: "short" });
+function bytes(n) {
+  if (n == null) return "";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1000; i++; }
+  return `${n.toFixed(i && n < 10 ? 1 : 0)} ${units[i]}`;
+}
+function duration(seconds) {
+  seconds = Math.max(0, Math.round(seconds));
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60, s = seconds % 60;
+  return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(s).padStart(2, "0")}s`;
+}
+
+// Cameras
+
+const cameraCards = [];
+function buildCameras(count) {
+  const container = $("#cameras");
+  for (let slot = 1; slot <= count; slot++) {
+    const img = el("img", { alt: "" });
+    const preview = el("div", { class: "preview" }, el("span", {}, "no image"));
+    const card = {
+      slot, img, preview, box: el("div", { class: "box", hidden: "" }),
+      title: el("h3", {}, `Camera ${slot}`), info: el("div", { class: "small muted" }),
+      running: false, loading: false,
+    };
+    preview.append(card.box);
+    img.addEventListener("load", () => {
+      card.loading = false;
+      if (!img.isConnected) { preview.replaceChildren(img, card.box); }
+      setTimeout(() => refreshPreview(card), 300);
+    });
+    img.addEventListener("error", () => { card.loading = false; setTimeout(() => refreshPreview(card), 2000); });
+    container.append(el("div", { class: "camera" }, card.title, preview, card.info));
+    cameraCards.push(card);
+  }
+}
+
+function refreshPreview(card) {
+  if (!card.running || card.loading || document.hidden) return;
+  card.loading = true;
+  card.img.src = `/api/cameras/${card.slot}/preview.jpg?t=${Date.now()}`;
+}
+
+function renderCameras() {
+  const latest = status.changes[0];
+  const recent = latest && Date.now() - new Date(latest.settled) < 15000 ? latest : null;
+  status.cameras.forEach((camera, i) => {
+    const card = cameraCards[i];
+    const states = {
+      running: ["ok", `${camera.width}×${camera.height}, ${camera.fps ?? "–"} fps`],
+      connecting: ["warn", "connecting…"],
+      error: ["bad", camera.error || "error"],
+      unassigned: ["muted", "not assigned"],
+      stopped: ["muted", "stopped"],
+    };
+    const [cls, text] = states[camera.state] || ["muted", camera.state];
+    card.info.replaceChildren(el("span", { class: cls }, text), el("br"), camera.device || "");
+    const wasRunning = card.running;
+    card.running = camera.state === "running";
+    if (card.running && !wasRunning) refreshPreview(card);
+    if (!card.running && card.img.isConnected) {
+      card.preview.replaceChildren(el("span", {}, "no image"), card.box);
+    }
+    const change = recent && recent.cameras[i];
+    if (change && change.box && camera.width) {
+      const [x, y, w, h] = change.box;
+      Object.assign(card.box.style, {
+        left: `${100 * x / camera.width}%`, top: `${100 * y / camera.height}%`,
+        width: `${100 * w / camera.width}%`, height: `${100 * h / camera.height}%`,
+      });
+      card.box.hidden = false;
+    } else {
+      card.box.hidden = true;
+    }
+  });
+}
+
+document.addEventListener("visibilitychange", () => cameraCards.forEach(refreshPreview));
+
+// Status
+
+function render() {
+  if (!cameraCards.length) buildCameras(status.cameras.length);
+  $("#board").textContent = `Board ${status.board_number}`;
+  const running = status.cameras_running, assigned = status.cameras.filter(c => c.state !== "unassigned").length;
+  const health = $("#health");
+  health.textContent = assigned ? `${running} of ${assigned} cameras running` : "no cameras assigned";
+  health.className = `pill ${running && running === assigned ? "ok" : running ? "warn" : "bad"}`;
+  renderCameras();
+
+  const fps = status.detector.processing_fps;
+  $("#detector").textContent = `The board is ${status.detector.state}` +
+    (fps ? `, checked ${fps} times a second.` : ".");
+  $("#changes").replaceChildren(...(status.changes.length ? status.changes.map(change => el("tr", {},
+    el("td", {}, time(change.settled)),
+    el("td", {}, KINDS[change.kind] || change.kind),
+    el("td", { class: "small" }, change.cameras.map(c => c ? `${(100 * c.changed).toFixed(2)}%` : "–").join(" · ")),
+  )) : [el("tr", {}, el("td", { colspan: 3, class: "muted" }, "Nothing has changed on the board yet."))]));
+
+  const rec = status.recording;
+  $("#record-start").hidden = !!rec;
+  $("#record-stop").hidden = !rec;
+  $("#recording").textContent = rec
+    ? `Recording ${duration((Date.now() - new Date(rec.started)) / 1000)}, ${rec.frames} frames, ${bytes(rec.bytes)}` +
+      (rec.dropped ? `, ${rec.dropped} dropped` : "")
+    : "";
+  if (!!rec !== !!lastRecording) loadRecordings();
+  lastRecording = rec;
+  $("#disk").textContent = `${bytes(status.disk_free)} free on disk.`;
+
+  renderAdmin();
+}
+let lastRecording = undefined;
+
+async function poll() {
+  try {
+    status = await api("GET", "/api/status");
+    render();
+  } catch (e) {
+    $("#health").textContent = "ochewatch is not responding";
+    $("#health").className = "pill bad";
+  }
+  setTimeout(poll, 1000);
+}
+
+// Admin
+
+let adminState = null;
+function renderAdmin() {
+  const { password_set, logged_in } = status.admin;
+  const state = `${password_set}/${logged_in}`;
+  for (const fieldset of document.querySelectorAll(".admin-only")) fieldset.disabled = !logged_in;
+  $("#settings-locked").hidden = logged_in;
+  if (state === adminState) return;
+  adminState = state;
+  const box = $("#admin");
+  const error = el("span", { class: "error small" });
+  const password = (placeholder, name = "password") =>
+    el("input", { type: "password", name, placeholder, required: "", minlength: 8, autocomplete: "current-password" });
+  const submit = (handler) => async (event) => {
+    event.preventDefault();
+    try { await handler(new FormData(event.target)); error.textContent = ""; await refresh(); }
+    catch (e) { error.textContent = e.message; }
+  };
+  if (!password_set) {
+    box.replaceChildren(el("form", { onsubmit: submit(f => api("POST", "/api/admin/setup", { password: f.get("password") })) },
+      el("span", { class: "small" }, "Choose an admin password:"), password("new password"),
+      el("button", {}, "Set password"), error));
+  } else if (!logged_in) {
+    box.replaceChildren(el("form", { onsubmit: submit(f => api("POST", "/api/admin/login", { password: f.get("password") })) },
+      password("admin password"), el("button", {}, "Log in"), error));
+  } else {
+    const change = el("details", { class: "small" }, el("summary", {}, "Change password"),
+      el("form", { onsubmit: submit(f => api("POST", "/api/admin/password", { current: f.get("current"), new: f.get("new") })) },
+        password("current", "current"), password("new", "new"), el("button", {}, "Change")));
+    box.replaceChildren(el("div", { class: "row" }, el("span", { class: "small ok" }, "Admin"), change,
+      el("button", { class: "secondary", onclick: async () => { await api("POST", "/api/admin/logout"); await refresh(); } }, "Log out"),
+      error));
+  }
+}
+
+async function refresh() {
+  status = await api("GET", "/api/status");
+  render();
+  await Promise.all([loadSettings(), loadRecordings()]);
+}
+
+// Recordings
+
+async function loadRecordings() {
+  const list = await api("GET", "/api/recordings");
+  const loggedIn = status && status.admin.logged_in;
+  const active = status && status.recording && status.recording.name;
+  $("#recordings").replaceChildren(...(list.length ? list.map(r => {
+    const seconds = r.stopped ? (new Date(r.stopped) - new Date(r.started)) / 1000 : null;
+    const actions = el("div", { class: "row" });
+    if (r.stopped && loggedIn) {
+      actions.append(el("a", { href: `/api/recordings/${encodeURIComponent(r.name)}.tar`, download: "" }, "Download"),
+        el("button", { class: "danger", onclick: () => deleteRecording(r.name) }, "Delete"));
+    }
+    return el("tr", {},
+      el("td", {}, r.name, el("br"), el("span", { class: "muted small" },
+        dateTime(r.started) + (r.name === active ? " (recording)" : r.complete ? "" : " (interrupted)") +
+        (r.stop_reason && !["stopped", "ochewatch stopped"].includes(r.stop_reason) ? ` (${r.stop_reason})` : ""))),
+      el("td", {}, seconds == null ? (r.complete ? "" : "–") : duration(seconds)),
+      el("td", { class: "num" }, bytes(r.bytes)),
+      el("td", {}, actions));
+  }) : [el("tr", {}, el("td", { colspan: 4, class: "muted" }, "No Recordings yet."))]));
+}
+
+async function recordingAction(method, path) {
+  try { await api(method, path); $("#recording-error").textContent = ""; }
+  catch (e) { $("#recording-error").textContent = e.message; }
+  await refresh();
+}
+
+function deleteRecording(name) {
+  if (confirm(`Delete Recording ${name}? This can't be undone.`)) recordingAction("DELETE", `/api/recordings/${encodeURIComponent(name)}`);
+}
+
+$("#record-start").addEventListener("click", () => recordingAction("POST", "/api/recordings"));
+$("#record-stop").addEventListener("click", () => recordingAction("POST", "/api/recordings/stop"));
+
+// Settings
+
+async function loadSettings(force = false) {
+  if (settingsDirty && !force) return;
+  const [settings, devices] = await Promise.all([api("GET", "/api/settings"), api("GET", "/api/devices")]);
+  $("#devices").replaceChildren(...devices.map(d => el("option", { value: d.path }, d.name)));
+  if (settingsDirty && !force) return;  // someone started typing while this was loading
+  const form = $("#settings");
+  form.board_number.value = settings.board_number;
+  form.url.value = settings.scorekeeper.url;
+  form.resolution.replaceChildren(...settings.choices.resolutions.map(r => el("option", { value: r }, r.replace("x", " × "))));
+  form.resolution.value = settings.cameras.resolution;
+  settings.cameras.devices.forEach((device, i) => { form[`camera${i + 1}`].value = device; });
+  settingsDirty = false;
+}
+
+$("#settings").addEventListener("input", () => { settingsDirty = true; $("#settings-message").textContent = ""; });
+$("#settings-reset").addEventListener("click", () => loadSettings(true));
+$("#settings").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target, message = $("#settings-message");
+  try {
+    await api("PUT", "/api/settings", {
+      board_number: Number(form.board_number.value),
+      scorekeeper: { url: form.url.value },
+      cameras: { resolution: form.resolution.value, devices: [1, 2, 3].map(i => form[`camera${i}`].value) },
+    });
+    settingsDirty = false;
+    message.className = "small ok";
+    message.textContent = "Saved.";
+    await refresh();
+  } catch (e) {
+    message.className = "small bad";
+    message.textContent = e.message;
+  }
+});
+
+poll();
+refresh().catch((e) => console.error(e));
+</script>
+</body>
+</html>

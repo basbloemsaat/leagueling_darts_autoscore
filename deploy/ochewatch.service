@@ -1,0 +1,33 @@
+# systemd unit for running ochewatch on a Board's computer.
+# Installation: see docs/setup.md.
+
+[Unit]
+Description=ochewatch darts autoscoring
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+ExecStart=/opt/ochewatch/bin/ochewatch run --data-dir /var/lib/ochewatch --listen 0.0.0.0:8080
+Restart=always
+RestartSec=5
+# Gives a Recording in progress time to be finished properly.
+TimeoutStopSec=30
+
+# Runs as a throwaway user, made up by systemd, that may use the cameras.
+DynamicUser=yes
+SupplementaryGroups=video
+# Settings, the admin password and Recordings: /var/lib/ochewatch.
+StateDirectory=ochewatch
+StateDirectoryMode=0750
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

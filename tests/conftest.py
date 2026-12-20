@@ -73,3 +73,73 @@ def serve():
     for server in servers:
         server.shutdown()
         server.server_close()
+
+
+class FakeCamera:
+    """Shows whatever image a test gives it; every call to ``latest`` is a new frame."""
+
+    def __init__(self, device, resolution):
+        from test_change import board
+
+        self.device = device
+        self.resolution = resolution
+        self.image = board(hash(device) % 1000)
+        self.number = 0
+        self.closed = False
+        self.lock = threading.Lock()
+
+    def latest(self):
+        from ochewatch.camera import Frame
+
+        with self.lock:
+            self.number += 1
+            return Frame(self.image, time.monotonic(), self.number)
+
+    def status(self):
+        from ochewatch.camera import CameraState, CameraStatus
+
+        h, w = self.image.shape[:2]
+        return CameraStatus(self.device, CameraState.STOPPED if self.closed else CameraState.RUNNING, w, h, 30.0)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeCameras:
+    """A camera factory that remembers what it made."""
+
+    def __init__(self):
+        self.made = []
+
+    def __call__(self, device, resolution):
+        if not device:
+            return None
+        camera = FakeCamera(device, resolution)
+        self.made.append(camera)
+        return camera
+
+    def by_device(self, device):
+        return [c for c in self.made if c.device == device and not c.closed][-1]
+
+
+def wait_for(condition, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if result := condition():
+            return result
+        time.sleep(0.02)
+    raise AssertionError("timed out")
+
+
+@pytest.fixture
+def engine(tmp_path):
+    from ochewatch.engine import Engine
+    from ochewatch.settings import Settings
+
+    cameras = FakeCameras()
+    settings = Settings(board_number=5, cameras=("cam-a", "cam-b", ""))
+    engine = Engine(settings, tmp_path / "data", tmp_path / "data" / "settings.toml", camera_factory=cameras)
+    engine.fake_cameras = cameras
+    engine.start()
+    yield engine
+    engine.stop()

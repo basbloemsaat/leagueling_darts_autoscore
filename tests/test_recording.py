@@ -1,0 +1,165 @@
+import io
+import json
+import tarfile
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import pytest
+
+from ochewatch.camera import Frame, FrameSet
+from ochewatch.change import CameraChange, Change, ChangeKind
+from ochewatch.recording import (
+    Recorder,
+    RecordingError,
+    delete,
+    find,
+    list_recordings,
+    read_frames,
+    read_info,
+    write_tar,
+)
+
+EPOCH = datetime(2026, 12, 20, 20, 0, tzinfo=UTC)
+
+
+def frame_set(t, slots=(True, True, False), value=None):
+    shade = int(t * 10) % 256 if value is None else value
+    frames = tuple(
+        Frame(np.full((48, 64, 3), shade, np.uint8), 1000 + t - 0.01, int(t * 10) + 1) if present else None
+        for present in slots
+    )
+    return FrameSet(EPOCH + timedelta(seconds=t), 1000 + t, frames)
+
+
+def record(root, seconds=3.0, name="board1-test", **kwargs):
+    kwargs.setdefault("max_queued", 1000)  # frames are offered much faster than real time
+    recorder = Recorder(root, name, {"board_number": 1, "cameras": ["a", "b", ""]}, 3, **kwargs)
+    for i in range(int(seconds * 10)):
+        recorder.offer(frame_set(i / 10))
+    return recorder
+
+
+def test_keeps_about_four_frames_a_second(tmp_path):
+    status = record(tmp_path, seconds=3).stop()
+    assert 11 <= status.frames <= 13
+    assert status.dropped == 0
+    assert status.stopped and status.stop_reason == "stopped"
+    directory = tmp_path / "board1-test"
+    assert len(list((directory / "cam1").iterdir())) == status.frames
+    assert len(list((directory / "cam3").iterdir())) == 0
+
+    lines = [json.loads(line) for line in (directory / "frames.jsonl").read_text().splitlines()]
+    assert [line["frame"] for line in lines] == list(range(1, status.frames + 1))
+    assert lines[0]["t"] == 0
+    assert lines[1]["t"] == pytest.approx(0.3)
+    assert lines[0]["cameras"] == [-0.01, -0.01, None]
+    assert lines[0]["time"] == "2026-12-20T20:00:00.000Z"
+
+    metadata = json.loads((directory / "recording.json").read_text())
+    assert metadata["format"] == 1
+    assert metadata["board_number"] == 1
+    assert metadata["fps"] == 4.0
+    assert metadata["frames"] == status.frames
+    assert metadata["stopped"] is not None
+    assert metadata["bytes"] == status.bytes > 0
+
+
+def test_replays_what_was_recorded(tmp_path):
+    record(tmp_path, seconds=2).stop()
+    frames = list(read_frames(tmp_path / "board1-test"))
+    assert len(frames) >= 8
+    first, second = frames[0], frames[1]
+    assert first.at == 0 and second.at == pytest.approx(0.3)
+    assert first.time == EPOCH
+    assert first.frames[2] is None
+    assert first.frames[0].image.shape == (48, 64, 3)
+    assert first.frames[0].captured_at == -0.01
+    assert abs(int(second.frames[0].image.mean()) - 3) <= 1  # JPEG is close, not exact
+
+
+def test_records_changes(tmp_path):
+    recorder = record(tmp_path, seconds=1)
+    change = Change(
+        ChangeKind.THROW, EPOCH, EPOCH + timedelta(seconds=0.5), frame_set(0.2), frame_set(0.7),
+        (CameraChange(0.002, 0.003, (1, 2, 3, 4)), CameraChange(0.0, 0.0, None), None),
+    )
+    recorder.add_change(change)
+    recorder.stop()
+    line = json.loads((tmp_path / "board1-test" / "changes.jsonl").read_text())
+    assert line == {
+        "kind": "throw",
+        "started": "2026-12-20T20:00:00.000Z",
+        "settled": "2026-12-20T20:00:00.500Z",
+        "t_before": 0.2,
+        "t_after": 0.7,
+        "cameras": [{"changed": 0.002, "motion": 0.003, "box": [1, 2, 3, 4]},
+                    {"changed": 0.0, "motion": 0.0, "box": None}, None],
+    }
+
+
+def test_drops_frames_rather_than_falling_behind(tmp_path):
+    status = record(tmp_path, seconds=3, max_queued=0).stop()
+    assert status.frames == 0
+    assert 11 <= status.dropped <= 13
+
+
+def test_stops_when_the_disk_is_almost_full(tmp_path):
+    with pytest.raises(RecordingError, match="disk space"):
+        Recorder(tmp_path, "x", {}, 3, min_free_bytes=1 << 62)
+
+
+def test_names_are_checked(tmp_path):
+    for bad in ["../evil", "", ".hidden", "a/b", "x.tmp"]:
+        with pytest.raises(RecordingError):
+            Recorder(tmp_path, bad, {}, 3)
+    Recorder(tmp_path, "same", {}, 3).stop()
+    with pytest.raises(RecordingError, match="already exists"):
+        Recorder(tmp_path, "same", {}, 3)
+
+
+def test_list_find_delete(tmp_path):
+    record(tmp_path, name="first", seconds=0.5).stop()
+    record(tmp_path, name="second", seconds=0.5).stop()
+    (tmp_path / "not-a-recording").mkdir()
+    names = {r.name for r in list_recordings(tmp_path)}
+    assert names == {"first", "second"}
+    assert list_recordings(tmp_path / "missing") == []
+    assert find(tmp_path, "first") == tmp_path / "first"
+    with pytest.raises(RecordingError):
+        find(tmp_path, "../first")
+    delete(tmp_path, "first")
+    assert [r.name for r in list_recordings(tmp_path)] == ["second"]
+    with pytest.raises(RecordingError):
+        delete(tmp_path, "not-a-recording")
+
+
+def test_interrupted_recording_is_listed_as_incomplete(tmp_path):
+    recorder = record(tmp_path, seconds=1)
+    info = read_info(tmp_path / "board1-test")
+    assert not info.complete
+    assert info.to_json()["complete"] is False
+    recorder.stop()
+    assert read_info(tmp_path / "board1-test").complete
+
+
+def test_tar_contains_the_whole_recording(tmp_path):
+    status = record(tmp_path, seconds=1).stop()
+    out = io.BytesIO()
+    write_tar(tmp_path / "board1-test", out)
+    with tarfile.open(fileobj=io.BytesIO(out.getvalue())) as tar:
+        names = tar.getnames()
+    assert "board1-test/recording.json" in names
+    assert "board1-test/frames.jsonl" in names
+    assert "board1-test/changes.jsonl" in names
+    assert sum(n.startswith("board1-test/cam1/") for n in names) == status.frames
+
+
+def test_stops_when_the_disk_fills_up_while_recording(tmp_path):
+    recorder = Recorder(tmp_path, "full", {}, 3, max_queued=1000)
+    recorder._min_free = 1 << 62  # the disk "fills up" once it has started
+    for i in range(200):
+        recorder.offer(frame_set(i / 10))
+    status = recorder.stop()
+    assert status.stop_reason == "disk almost full"
+    assert status.frames == 20
+    assert json.loads((tmp_path / "full" / "recording.json").read_text())["stop_reason"] == "disk almost full"
