@@ -1,0 +1,62 @@
+# Scorekeeper API
+
+How ochewatch reports **Throws** to a **Scorekeeper**. See ADR 0002 for why only single Throws are reported, and ADR 0006 for the delivery guarantees.
+
+## Request
+
+For every dart that lands, ochewatch sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardnumber}`; `{boardnumber}` is replaced by the **Board number**, and a URL without it is used as is. Only `http://` is supported.
+
+```http
+POST /score/3 HTTP/1.1
+Content-Type: application/json
+User-Agent: ochewatch/0.1.0
+
+{
+  "board_number": 3,
+  "sequence": 17,
+  "timestamp": "2026-12-20T19:31:05.250Z",
+  "segment": 20,
+  "bed": "treble",
+  "multiplier": 3,
+  "points": 60
+}
+```
+
+| Field          | Type                | Meaning |
+|----------------|---------------------|---------|
+| `board_number` | integer             | The Board the dart landed in. |
+| `sequence`     | integer ≥ 1         | Per Board, goes up by one for every Throw detected. Resets to 1 when ochewatch restarts. |
+| `timestamp`    | RFC 3339 string, UTC | When the dart landed. |
+| `segment`      | 1–20 or 25          | The wedge the dart is in, or 25 for the outer bull and bull. |
+| `bed`          | string              | One of `double`, `outer_single`, `treble`, `inner_single`, `outer_bull`, `bull`, `outside`. |
+| `multiplier`   | 0–3                 | 0 for `outside`, 2 for `double` and `bull`, 3 for `treble`, otherwise 1. |
+| `points`       | 0–60                | `segment` × `multiplier`. |
+
+`multiplier` and `points` are derived from `segment` and `bed`, and are included so a Scorekeeper doesn't have to know board rules. `outer_bull` and `bull` always have segment 25. For `outside` (in the board, beyond the double ring), `segment` is the wedge the dart is in, and `points` is 0.
+
+## Response
+
+| Response                         | ochewatch does |
+|----------------------------------|----------------|
+| any 2xx                          | Treats the Throw as delivered. The body is ignored. |
+| 5xx, 408, 429, timeout, no connection | Retries the same Throw with backoff (100 ms, doubling, at most 1 s apart). |
+| any other 4xx                    | Logs the response body and drops the Throw without retrying. |
+
+A Throw that isn't delivered within 5 seconds of being detected is logged and dropped, because a late score is likely to be credited to the wrong player. Throws are delivered one at a time and in order, so while one is being retried the ones behind it wait, and their 5 seconds keep running.
+
+## What a Scorekeeper should handle
+
+- **Gaps.** A Throw that was dropped leaves a gap in `sequence`. ochewatch never sends it later.
+- **Duplicates.** If a response is lost (for example, it timed out), the same Throw is sent again with the same `sequence` and `timestamp`. Ignore Throws you already have.
+- **Restarts.** When ochewatch restarts, `sequence` starts again at 1 with a newer `timestamp`.
+- **No corrections.** A Throw is never retracted or amended. Corrections, such as a dart that fell out, are up to the Scorekeeper.
+
+## Test Scorekeeper
+
+`test-scorekeeper` implements this API for development. It prints every Throw, flags gaps, duplicates and restarts, and can pretend to be slow or broken:
+
+```sh
+cargo run --bin test-scorekeeper -- --help
+cargo run --bin test-scorekeeper -- --fail-every 3 --delay-ms 200
+curl localhost:12345/score/3    # every Throw received for Board 3, as JSON
+```

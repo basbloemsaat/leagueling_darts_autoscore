@@ -21,6 +21,20 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 6. Multi-camera fusion and the end-to-end pipeline
 7. Evaluate against the 97% target on unseen boards
 
+## Development
+
+Requires a stable Rust toolchain.
+
+```sh
+cargo test
+
+# Try the reporting client against the test Scorekeeper:
+cargo run --bin test-scorekeeper
+cargo run --example fake_throws -- --board 3 --count 9
+```
+
+The JSON that ochewatch POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
+
 ## License
 
-AGPL-3.0
+[AGPL-3.0](LICENSE) (see [ADR 0003](docs/adr/0003-agpl-license.md))
