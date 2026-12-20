@@ -4,6 +4,11 @@ Positions are on the board plane, in millimetres from the centre of the bull,
 with x to the right and y up as seen from the oche, so Segment 20 is along +y
 and Segment 6 along +x.
 
+Every position beyond the double ring is Outside, however far out. The
+cameras only have to see out to the double ring, so a position out there is
+only ever measured when a camera happens to see that part of the board or
+Surround.
+
 A real dart can't stick in a wire, but a measured position can land exactly on
 one. Such a position counts for the Bed outside the wire, and for the Segment
 clockwise of it.
