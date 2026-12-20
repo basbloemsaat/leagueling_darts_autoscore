@@ -56,7 +56,7 @@ A Throw that isn't delivered within 5 seconds of being detected is logged and dr
 `test-scorekeeper` implements this API for development. It prints every Throw, flags gaps, duplicates and restarts, and can pretend to be slow or broken:
 
 ```sh
-cargo run --bin test-scorekeeper -- --help
-cargo run --bin test-scorekeeper -- --fail-every 3 --delay-ms 200
+uv run test-scorekeeper --help
+uv run test-scorekeeper --fail-every 3 --delay-ms 200
 curl localhost:12345/score/3    # every Throw received for Board 3, as JSON
 ```

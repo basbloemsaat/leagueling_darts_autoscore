@@ -23,14 +23,14 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 
 ## Development
 
-Requires a stable Rust toolchain.
+Requires Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-cargo test
+uv run pytest
 
 # Try the reporting client against the test Scorekeeper:
-cargo run --bin test-scorekeeper
-cargo run --example fake_throws -- --board 3 --count 9
+uv run test-scorekeeper
+uv run python examples/fake_throws.py --board 3 --count 9
 ```
 
 The JSON that ochewatch POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
