@@ -49,6 +49,7 @@
   .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   .two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .error { color: var(--bad); min-height: 1.2em; }
+  label.check input { width: auto; margin: 0 .3rem 0 0; vertical-align: middle; }
   #admin form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   #admin input { width: 12rem; }
   details summary { cursor: pointer; }
@@ -105,6 +106,9 @@
             <label>Scorekeeper URL <input name="url" required>
               <span class="muted small">{boardnumber} is replaced by the Board number. Only http:// is supported.</span></label>
             <label>Camera resolution <select name="resolution"></select></label>
+            <label class="check"><span><input type="checkbox" name="compact"> Compact Recordings when they stop</span>
+              <span class="muted small">Removes most of the frames in which nothing on the board changed, keeping
+                the ones around every change. Saves disk space and download time; what's removed is gone.</span></label>
           </div>
           <div style="display: grid; gap: .6rem">
             <label>Camera 1 <input name="camera1" list="devices" placeholder="none"></label>
@@ -266,13 +270,16 @@ function render() {
     ? `Recording ${duration((Date.now() - new Date(rec.started)) / 1000)}, ${rec.frames} frames, ${bytes(rec.bytes)}` +
       (rec.dropped ? `, ${rec.dropped} dropped` : "")
     : "";
-  if (!!rec !== !!lastRecording) loadRecordings();
+  const compacting = status.compacting.join(" ");
+  if (!!rec !== !!lastRecording || compacting !== lastCompacting) loadRecordings();
   lastRecording = rec;
+  lastCompacting = compacting;
   $("#disk").textContent = `${bytes(status.disk_free)} free on disk.`;
 
   renderAdmin();
 }
 let lastRecording = undefined;
+let lastCompacting = "";
 
 async function poll() {
   try {
@@ -336,14 +343,21 @@ async function loadRecordings() {
   $("#recordings").replaceChildren(...(list.length ? list.map(r => {
     const seconds = r.stopped ? (new Date(r.stopped) - new Date(r.started)) / 1000 : null;
     const actions = el("div", { class: "row" });
-    if (r.stopped && loggedIn) {
-      actions.append(el("a", { href: `/api/recordings/${encodeURIComponent(r.name)}.tar`, download: "" }, "Download"),
-        el("button", { class: "danger", onclick: () => deleteRecording(r.name) }, "Delete"));
+    const path = `/api/recordings/${encodeURIComponent(r.name)}`;
+    if (r.name !== active && !r.compacting && loggedIn) {
+      if (r.stopped) actions.append(el("a", { href: `${path}.tar`, download: "" }, "Download"));
+      if (!r.compacted) actions.append(el("button", { class: "secondary", onclick: () => recordingAction("POST", `${path}/compact`) }, "Compact"));
+      actions.append(el("button", { class: "danger", onclick: () => deleteRecording(r.name) }, "Delete"));
     }
+    const notes = [];
+    if (r.name === active) notes.push("recording");
+    else if (!r.complete) notes.push("interrupted");
+    if (r.stop_reason && !["stopped", "ochewatch stopped"].includes(r.stop_reason)) notes.push(r.stop_reason);
+    if (r.compacting) notes.push("compacting…");
+    else if (r.compacted) notes.push(`compacted, ${r.compacted.removed} frames removed`);
     return el("tr", {},
       el("td", {}, r.name, el("br"), el("span", { class: "muted small" },
-        dateTime(r.started) + (r.name === active ? " (recording)" : r.complete ? "" : " (interrupted)") +
-        (r.stop_reason && !["stopped", "ochewatch stopped"].includes(r.stop_reason) ? ` (${r.stop_reason})` : ""))),
+        dateTime(r.started) + notes.map(n => ` (${n})`).join(""))),
       el("td", {}, seconds == null ? (r.complete ? "" : "–") : duration(seconds)),
       el("td", { class: "num" }, bytes(r.bytes)),
       el("td", {}, actions));
@@ -375,6 +389,7 @@ async function loadSettings(force = false) {
   form.url.value = settings.scorekeeper.url;
   form.resolution.replaceChildren(...settings.choices.resolutions.map(r => el("option", { value: r }, r.replace("x", " × "))));
   form.resolution.value = settings.cameras.resolution;
+  form.compact.checked = settings.recordings.compact;
   settings.cameras.devices.forEach((device, i) => { form[`camera${i + 1}`].value = device; });
   settingsDirty = false;
 }
@@ -389,6 +404,7 @@ $("#settings").addEventListener("submit", async (event) => {
       board_number: Number(form.board_number.value),
       scorekeeper: { url: form.url.value },
       cameras: { resolution: form.resolution.value, devices: [1, 2, 3].map(i => form[`camera${i}`].value) },
+      recordings: { compact: form.compact.checked },
     });
     settingsDirty = false;
     message.className = "small ok";

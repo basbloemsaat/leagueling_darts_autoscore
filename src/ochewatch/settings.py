@@ -11,6 +11,9 @@ See ADR 0009. The file looks like this::
     resolution = "1280x720"
     devices = ["/dev/v4l/by-path/...-video-index0", "", ""]
 
+    [recordings]
+    compact = true
+
 The same structure, as JSON, is what the web interface reads and writes.
 """
 
@@ -53,6 +56,8 @@ class Settings:
     resolution: tuple[int, int] = (1280, 720)
     cameras: tuple[str, ...] = ("",) * CAMERA_SLOTS
     """The device for each camera slot, or "" for none."""
+    compact_recordings: bool = True
+    """Compact each Recording when it stops (see ``ochewatch.compaction``)."""
 
     def __post_init__(self) -> None:
         if not is_int(self.board_number) or not 0 <= self.board_number <= 9999:
@@ -70,6 +75,8 @@ class Settings:
         in_use = [c for c in cameras if c and c != SYNTHETIC_DEVICE]
         if len(in_use) != len(set(in_use)):
             raise SettingsError("each camera device can only be used in one slot")
+        if not isinstance(self.compact_recordings, bool):
+            raise SettingsError(f"compacting Recordings must be true or false, got {self.compact_recordings!r}")
         object.__setattr__(self, "resolution", tuple(self.resolution))
         object.__setattr__(self, "cameras", cameras)
 
@@ -81,6 +88,7 @@ class Settings:
                 "resolution": format_resolution(self.resolution),
                 "devices": list(self.cameras),
             },
+            "recordings": {"compact": self.compact_recordings},
         }
 
     @classmethod
@@ -91,11 +99,13 @@ class Settings:
         root = _Table(data, "settings")
         scorekeeper = _Table(root.pop("scorekeeper", {}), "[scorekeeper]")
         cameras = _Table(root.pop("cameras", {}), "[cameras]")
+        recordings = _Table(root.pop("recordings", {}), "[recordings]")
         board_number = root.pop("board_number", defaults.board_number)
         url = scorekeeper.pop("url", defaults.scorekeeper_url)
         resolution = cameras.pop("resolution", format_resolution(defaults.resolution))
         devices = cameras.pop("devices", list(defaults.cameras))
-        for table in (root, scorekeeper, cameras):
+        compact = recordings.pop("compact", defaults.compact_recordings)
+        for table in (root, scorekeeper, cameras, recordings):
             table.reject_leftovers()
 
         if not isinstance(url, str):
@@ -109,6 +119,7 @@ class Settings:
             scorekeeper_url=url.strip(),
             resolution=_parse_resolution(resolution),
             cameras=tuple(devices),
+            compact_recordings=compact,
         )
 
 

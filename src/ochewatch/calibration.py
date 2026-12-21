@@ -1,0 +1,123 @@
+"""Calibration: the mapping from one camera's image onto the face of the Board (ADR 0007).
+
+A Calibration is a homography between the board plane, in mm from the centre
+of the bull (see ``ochewatch.geometry``), and a camera's image, in pixels. A
+dart's tip touches the board plane, so the homography maps a tip found in the
+image to its position on the board exactly, apart from lens distortion.
+
+It's derived from the Calibration points: the twenty spots where the wires
+between Segments meet the outer edge of the double ring. They lie on one
+circle, so no three are in a line and any four of them fix the homography;
+every one beyond that averages out errors in finding them.
+
+Pixel positions are measured from the top-left corner of the image, so the
+centre of the top-left pixel is at (0.5, 0.5).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from ochewatch.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, Position
+
+Pixel = tuple[float, float]
+
+
+def _calibration_point(index: int) -> Position:
+    angle = math.radians((index + 0.5) * WEDGE_ANGLE)
+    return Position(STANDARD.double * math.sin(angle), STANDARD.double * math.cos(angle))
+
+
+CALIBRATION_POINTS: tuple[Position, ...] = tuple(_calibration_point(i) for i in range(len(SEGMENTS)))
+"""Where each Calibration point is on the board plane. Point ``i`` is on the
+wire clockwise of ``SEGMENTS[i]``, so point 0 is between 20 and 1."""
+
+MIN_POINTS = 4
+
+
+def point_name(index: int) -> str:
+    """``20/1`` for the Calibration point between Segments 20 and 1."""
+    return f"{SEGMENTS[index]}/{SEGMENTS[(index + 1) % len(SEGMENTS)]}"
+
+
+class CalibrationError(ValueError):
+    """Calibration points that don't give a usable Calibration; the message is meant for a person."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Calibration:
+    matrix: np.ndarray
+    """3x3 homography from the board plane (mm) to the image (pixels)."""
+    inverse: np.ndarray = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        matrix = np.asarray(self.matrix, np.float64)
+        # A homography is only defined up to scale; pick the sign that puts
+        # the board in front of the camera, so points behind it can be told apart.
+        if matrix[2, 2] < 0:
+            matrix = -matrix
+        object.__setattr__(self, "matrix", matrix)
+        object.__setattr__(self, "inverse", np.linalg.inv(matrix))
+
+    @classmethod
+    def from_points(cls, points: Sequence[Pixel | None]) -> Calibration:
+        """Fits a Calibration to where the Calibration points are in the image;
+        None for a point that can't be seen. Needs at least four of them."""
+        if len(points) != len(CALIBRATION_POINTS):
+            raise CalibrationError(f"expected {len(CALIBRATION_POINTS)} Calibration points, got {len(points)}")
+        pairs = [(CALIBRATION_POINTS[i], p) for i, p in enumerate(points) if p is not None]
+        if len(pairs) < MIN_POINTS:
+            raise CalibrationError(f"at least {MIN_POINTS} Calibration points are needed, got {len(pairs)}")
+        board = np.array([b for b, _ in pairs], np.float64)
+        image = np.array([p for _, p in pairs], np.float64)
+        matrix, _ = cv2.findHomography(board, image, 0)
+        if matrix is None or not np.all(np.isfinite(matrix)) or abs(np.linalg.det(matrix)) < 1e-12:
+            raise CalibrationError("these Calibration points don't fit a view of the board")
+        # The board plane has y up and the image y down, so points that go
+        # clockwise on the board go round the other way in numbers. If they
+        # don't, the points were placed mirrored, which no camera can see.
+        if len(pairs) >= 3 and (_signed_area(board) > 0) == (_signed_area(image) > 0):
+            raise CalibrationError("the Calibration points are mirrored: check that they go clockwise")
+        return cls(matrix)
+
+    def to_image(self, position: Position | tuple[float, float]) -> Pixel | None:
+        """Where a point on the board plane appears in the image; None if it's behind the camera."""
+        return _apply(self.matrix, position)
+
+    def to_board(self, x: float, y: float) -> Position | None:
+        """Where on the board plane a pixel lies; None if it's beyond the horizon."""
+        result = _apply(self.inverse, (x, y))
+        return None if result is None else Position(*result)
+
+    def residuals(self, points: Sequence[Pixel | None]) -> list[float | None]:
+        """How far, in pixels, each given Calibration point is from where this
+        Calibration puts it. A point far from the others' consensus was
+        probably placed wrongly."""
+        out: list[float | None] = []
+        for board, pixel in zip(CALIBRATION_POINTS, points, strict=True):
+            expected = self.to_image(board)
+            out.append(None if pixel is None or expected is None else math.dist(expected, pixel))
+        return out
+
+    def to_json(self) -> list[list[float]]:
+        return [[float(v) for v in row] for row in self.matrix]
+
+
+def _apply(matrix: np.ndarray, point: tuple[float, float]) -> tuple[float, float] | None:
+    x, y = point
+    u, v, w = matrix @ np.array([x, y, 1.0])
+    if w <= 1e-12 or not (math.isfinite(u / w) and math.isfinite(v / w)):
+        return None
+    return float(u / w), float(v / w)
+
+
+def _signed_area(points: np.ndarray) -> float:
+    """Twice the signed area of the polygon through ``points`` in order:
+    positive if they go anticlockwise when y points up."""
+    x, y = points[:, 0], points[:, 1]
+    return float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))

@@ -1,0 +1,1082 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ochewatch labeling</title>
+<style>
+  :root { --bg: #f4f4f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #ddd;
+          --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; --sel: #e6efff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --card: #222225; --text: #ececee; --muted: #9a9aa0; --line: #37373b;
+            --accent: #4c8dff; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --sel: #1d2a40; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text);
+         display: grid; grid-template-rows: auto 1fr; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem;
+           background: var(--card); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 1.1rem; }
+  .spacer { flex: 1; }
+  .layout { display: grid; grid-template-columns: 15rem 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--line); overflow-y: auto; background: var(--card); }
+  aside .item { display: flex; gap: .5rem; padding: .25rem .6rem; cursor: pointer; border-bottom: 1px solid var(--line);
+                font-variant-numeric: tabular-nums; }
+  aside .item:hover { background: var(--bg); }
+  aside .item.current { background: var(--sel); }
+  aside .item .t { color: var(--muted); width: 4.2rem; flex: none; }
+  aside .filter { position: sticky; top: 0; background: var(--card); padding: .4rem .6rem; border-bottom: 1px solid var(--line); }
+  main { overflow-y: auto; padding: .75rem 1rem; display: grid; gap: .6rem; align-content: start; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
+  .muted { color: var(--muted); } .small { font-size: .85rem; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  input, select, button { font: inherit; color: inherit; }
+  input, select { padding: .3rem .45rem; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+  input[type=number] { width: 5.5rem; }
+  button { padding: .3rem .7rem; border-radius: 4px; border: 1px solid var(--accent); background: transparent;
+           color: var(--accent); cursor: pointer; }
+  button.on, button.primary { background: var(--accent); color: #fff; }
+  button.danger { border-color: var(--bad); color: var(--bad); }
+  button:disabled { opacity: .45; cursor: default; }
+  kbd { font: .8rem ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 .25rem; }
+  #score { width: 7rem; font: 1.05rem ui-monospace, monospace; }
+  .cameras { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+  .camera { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .4rem; display: grid; gap: .3rem; }
+  .camera .head { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; min-height: 1.9rem; }
+  .camera canvas { width: 100%; aspect-ratio: 16 / 10; background: #000; border-radius: 3px; display: block;
+                   cursor: crosshair; touch-action: none; }
+  .dart { padding: .15rem .55rem; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+  .dart.active { border-color: var(--accent); background: var(--sel); }
+  #help { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .5rem 1rem; }
+  #help td { padding: .1rem .8rem .1rem 0; vertical-align: top; }
+  .error { color: var(--bad); }
+  .prompt { font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ochewatch labeling</h1>
+  <select id="recording"></select>
+  <span id="progress" class="small"></span>
+  <label class="small"><input type="checkbox" id="complete"> every Throw in this Recording is labeled</label>
+  <span class="spacer"></span>
+  <span id="error" class="error small"></span>
+  <button id="help-button">Help</button>
+</header>
+<div class="layout">
+  <aside>
+    <div class="filter small"><label><input type="checkbox" id="todo-only"> only what's still to do</label></div>
+    <div id="items"></div>
+  </aside>
+  <main>
+    <div id="help" hidden>
+      <table class="small">
+        <tr><td><b>Click</b></td><td>put the tip of the selected dart there (drag to pan, scroll to zoom)</td></tr>
+        <tr><td><b>Right-click</b></td><td>the tip can't be seen in this camera</td></tr>
+        <tr><td><kbd>Enter</kbd></td><td>take the Score as typed, or as suggested, and go to the next change still to do</td></tr>
+        <tr><td>Score</td><td><kbd>t20</kbd> treble, <kbd>d20</kbd> double, <kbd>o20</kbd> outer single, <kbd>i20</kbd> inner single,
+          <kbd>25</kbd> outer bull, <kbd>b</kbd> bull, <kbd>x20</kbd> outside (beyond the double ring, in the wedge of 20)</td></tr>
+        <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>previous / next change</td></tr>
+        <tr><td><kbd>n</kbd> <kbd>k</kbd> <kbd>s</kbd></td><td>this change was nothing / a Takeout / a change of lighting or camera position (when not typing a Score)</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>hold to see the frame from before the change</td></tr>
+        <tr><td><kbd>v</kbd> <kbd>c</kbd> <kbd>f</kbd></td><td>difference or plain image / board lines on or off / zoom back to the change</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>leave the Score field, so the keys above work</td></tr>
+      </table>
+      <p class="small muted">The suggested Score comes from the tips you clicked and each camera's Calibration. Check it against
+        the image yourself, especially near a wire: what you enter is the truth the engine is measured against.
+        Hollow circles show where the other cameras put the tip; grey crosses are darts that were already in the board.</p>
+    </div>
+
+    <div class="bar" id="change-bar">
+      <button id="prev" title="↑">◀</button>
+      <button id="next" title="↓">▶</button>
+      <button id="next-todo" title="Enter">Next to do</button>
+      <span id="change-title" class="prompt"></span>
+      <span id="change-detail" class="small muted"></span>
+      <span class="spacer"></span>
+      <span class="small muted">What was it?</span>
+      <button data-kind="throw">Throw</button>
+      <button data-kind="takeout" title="k">Takeout</button>
+      <button data-kind="scene" title="s">Lighting / camera</button>
+      <button data-kind="none" title="n">Nothing</button>
+      <button id="clear-label" class="danger" title="Forget this label">Clear</button>
+    </div>
+
+    <div class="bar" id="new-bar" hidden>
+      <span class="small">A change the engine missed: from frame</span>
+      <input type="number" id="new-before" min="1">
+      <span class="small">to frame</span>
+      <input type="number" id="new-after" min="2">
+      <span class="small muted">Click a tip or choose what it was to keep it.</span>
+      <button id="new-cancel">Cancel</button>
+    </div>
+
+    <div class="bar" id="throw-bar">
+      <span id="darts" class="bar"></span>
+      <button id="add-dart" title="Two darts landed in this one change">+ dart</button>
+      <button id="remove-dart" class="danger">Remove dart</button>
+      <label class="small">Score <input id="score" autocomplete="off" spellcheck="false"></label>
+      <span id="suggestion" class="small"></span>
+    </div>
+
+    <div class="bar small">
+      <span class="muted">Show</span>
+      <button data-view="difference" title="v">Difference</button>
+      <button data-view="after" title="v">After</button>
+      <button data-view="before" title="Space">Before</button>
+      <button id="overlay" title="c">Board lines</button>
+      <button id="fit" title="f">Zoom to change</button>
+      <button id="whole">Whole image</button>
+      <span class="spacer"></span>
+      <button id="new-change">Add a change the engine missed</button>
+      <button id="calibrate">Calibrate</button>
+    </div>
+
+    <div class="bar" id="calibrate-bar" hidden>
+      <span class="prompt">Calibration at frame</span>
+      <input type="number" id="calibrate-frame" min="1"> <span id="calibrate-time" class="small muted"></span>
+      <span class="small muted">Use a frame with as few darts in the board as possible. Click each point where a wire meets the
+        outside of the double ring; once four are placed the rest are proposed (hollow): drag any that are off, then accept them.
+        Right-click a point to remove it.</span>
+      <button id="calibrate-done" class="primary">Done</button>
+    </div>
+
+    <div class="cameras" id="cameras"></div>
+  </main>
+</div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+// Board geometry, in mm from the centre of the bull (see ochewatch.geometry).
+const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const RINGS = [6.35, 15.9, 99, 107, 162, 170];
+const POINT_ORDER = [0, 5, 10, 15, 2, 7, 12, 17, 1, 3, 4, 6, 8, 9, 11, 13, 14, 16, 18, 19];
+const pointName = (i) => `${SEGMENTS[i]}/${SEGMENTS[(i + 1) % 20]}`;
+const pointPosition = (i) => { const a = (i + 0.5) * Math.PI / 10; return [170 * Math.sin(a), 170 * Math.cos(a)]; };
+
+const BEDS = { t: "treble", d: "double", o: "outer_single", i: "inner_single", x: "outside" };
+const KINDS = { throw: "Throw", takeout: "Takeout", scene: "Lighting / camera", none: "Nothing" };
+
+let recordings = [];
+let rec = null;            // what doesn't change: frames, detected changes
+let state = null;          // the Labels, as the server last sent them
+let current = 0;           // index into state.items; -1 while adding a missed change
+let draft = null;          // the selected change as labeled now: {before, after, kind, throws}
+let active = 0;            // which dart of the draft is selected
+let view = "difference";
+let peek = false;          // Space held: show the frame from before
+let overlay = true;
+let calibrating = null;    // {frame, and per camera: points [[x, y] | null] x 20, proposed (the same), removed (a Set)}
+let returnTo = 0;          // where to go back to when adding a missed change is cancelled
+let saving = Promise.resolve();
+let edits = 0;
+const cameras = [];
+
+// Utilities
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+
+async function api(method, path, body) {
+  const options = { method, headers: {} };
+  if (body !== undefined) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+function showError(e) { $("#error").textContent = e ? e.message || String(e) : ""; }
+const base = () => `/api/recordings/${encodeURIComponent(rec.name)}`;
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const sameKey = (a, b) => a.before === b.before && a.after === b.after;
+
+function parseScore(text) {
+  const s = text.trim().toLowerCase().replace(/\s+/g, "");
+  if (!s) return null;
+  if (["25", "ob", "sb"].includes(s)) return { segment: 25, bed: "outer_bull" };
+  if (["b", "bull", "50", "db"].includes(s)) return { segment: 25, bed: "bull" };
+  const m = /^([tdoix])(\d{1,2})$/.exec(s);
+  if (m) {
+    const segment = Number(m[2]);
+    if (segment < 1 || segment > 20) throw new Error("Segments go from 1 to 20");
+    return { segment, bed: BEDS[m[1]] };
+  }
+  if (/^s\d{1,2}$/.test(s)) throw new Error("which single? o for the outer single, i for the inner single");
+  throw new Error("type t20, d20, o20, i20, 25, b or x20");
+}
+
+function scoreInput(score) {
+  if (!score || score.segment == null) return "";
+  if (score.bed === "outer_bull") return "25";
+  if (score.bed === "bull") return "b";
+  const letter = Object.keys(BEDS).find(k => BEDS[k] === score.bed);
+  return `${letter}${score.segment}`;
+}
+
+function scoreText(score) {
+  if (!score || score.segment == null) return "?";
+  return { treble: `T${score.segment}`, double: `D${score.segment}`, outer_single: `S${score.segment} outer`,
+           inner_single: `S${score.segment} inner`, outer_bull: "25", bull: "BULL",
+           outside: `OUT (${score.segment})` }[score.bed];
+}
+
+const sameScore = (a, b) => a && b && a.segment === b.segment && a.bed === b.bed;
+
+function frameTime(frame) {
+  const t = rec.times.get(frame);
+  if (t == null) return "";
+  const m = Math.floor(t / 60), s = t - 60 * m;
+  return `${m}:${s.toFixed(1).padStart(4, "0")}`;
+}
+
+const hasImage = (slot, frame) => rec.times.has(frame) && !rec.missing[slot].has(frame);
+const firstFrame = () => rec.frames.numbers[0];
+const lastFrame = () => rec.frames.numbers[rec.frames.numbers.length - 1];
+
+// The frame after ``frame``, or the last one. A compacted Recording has gaps in its frame numbers.
+function frameAfter(frame) {
+  const numbers = rec.frames.numbers;
+  return numbers.find(n => n > frame) ?? numbers[numbers.length - 1];
+}
+
+function checkFrame(frame) {
+  if (rec.times.has(frame)) { showError(null); return true; }
+  showError(new Error(`there's no frame ${frame}` +
+    (rec.compacted ? " (this Recording was compacted, so some numbers are left out)" : "") +
+    `; frames go from ${firstFrame()} to ${lastFrame()}`));
+  return false;
+}
+
+// Loading
+
+async function loadRecordings() {
+  recordings = await api("GET", "/api/recordings");
+  const select = $("#recording");
+  select.replaceChildren(...recordings.map(r => el("option", { value: r.name },
+    r.error ? `${r.name} (can't be read)` : recordingText(r.name, r.progress))));
+  const wanted = localStorage.getItem("ochewatch-label-recording");
+  const choice = recordings.find(r => r.name === wanted && !r.error) || recordings.find(r => !r.error);
+  if (!choice) { showError(new Error("there are no readable Recordings here")); return; }
+  select.value = choice.name;
+  await openRecording(choice.name);
+}
+
+function recordingText(name, p) {
+  return `${name}: ${p.throws} Throws${p.complete ? ", done" : p.to_review ? `, ${p.to_review} to review` : ""}`;
+}
+
+async function openRecording(name) {
+  rec = await api("GET", `/api/recordings/${encodeURIComponent(name)}`);
+  rec.missing = rec.frames.missing.map(list => new Set(list));
+  rec.times = new Map(rec.frames.numbers.map((n, i) => [n, rec.frames.t[i]]));
+  state = await api("GET", `${base()}/labels`);
+  localStorage.setItem("ochewatch-label-recording", name);
+  calibrating = null;
+  buildCameras();
+  const saved = Number(localStorage.getItem(`ochewatch-label-position-${name}`));
+  const firstTodo = state.items.findIndex(isTodo);
+  select(Number.isInteger(saved) && saved > 0 && saved < state.items.length ? saved : Math.max(0, firstTodo));
+}
+
+// The list of changes
+
+function isTodo(item) {
+  return !item.label || (item.label.throws || []).some(t => !t.done);
+}
+
+function itemSummary(item) {
+  const label = item.label;
+  if (!label) return [el("span", { class: "muted" }, `${KINDS[item.detected.kind]}?`)];
+  if (label.kind !== "throw") return [el("span", {}, KINDS[label.kind])];
+  return label.throws.map((t, i) => el("span", { class: t.done ? "" : "warn" }, (i ? ", " : "") + scoreText(t)));
+}
+
+function renderList() {
+  const todoOnly = $("#todo-only").checked;
+  const rows = [];
+  state.items.forEach((item, i) => {
+    if (todoOnly && !isTodo(item) && i !== current) return;
+    rows.push(el("div", { class: `item${i === current ? " current" : ""}`, "data-index": i, onclick: () => select(i) },
+      el("span", { class: "t" }, frameTime(item.after)), ...itemSummary(item),
+      item.detected ? null : el("span", { class: "muted small", title: "added by hand" }, " ✎")));
+  });
+  if (!state.items.length) rows.push(el("div", { class: "item muted" }, "The engine detected no changes. Add any it missed."));
+  $("#items").replaceChildren(...rows);
+  const row = $("#items .current");
+  if (row) row.scrollIntoView({ block: "nearest" });
+  const p = state.progress;
+  $("#progress").textContent = `${p.throws} Throws labeled` + (p.unfinished ? `, ${p.unfinished} unfinished` : "") +
+    (p.to_review ? `, ${p.to_review} changes to review` : ", every detected change reviewed");
+  $("#complete").checked = state.complete;
+  const option = [...$("#recording").options].find(o => o.value === rec.name);
+  if (option) option.textContent = recordingText(rec.name, p);
+}
+
+function currentItem() { return current >= 0 ? state.items[current] : null; }
+
+function select(index) {
+  current = Math.max(0, Math.min(index, state.items.length - 1));
+  const item = currentItem();
+  if (!item) { draft = null; render(); return; }
+  draft = item.label ? { before: item.before, after: item.after, kind: item.label.kind,
+    throws: (item.label.throws || []).map(t => ({ segment: t.segment, bed: t.bed, tips: clone(t.tips) })) }
+    : { before: item.before, after: item.after, kind: null, throws: [] };
+  active = Math.max(0, draft.throws.findIndex(t => t.segment == null));
+  if (active >= draft.throws.length) active = 0;
+  localStorage.setItem(`ochewatch-label-position-${rec.name}`, current);
+  $("#score").value = draft.throws[active] ? scoreInput(draft.throws[active]) : "";
+  fitAll();
+  render();
+}
+
+function nextTodo() {
+  const n = state.items.length;
+  for (let step = 1; step <= n; step++) {
+    const i = (Math.max(current, 0) + step) % n;
+    if (isTodo(state.items[i])) return select(i);
+  }
+  select(current);  // everything is done
+}
+
+// Saving: every edit is saved straight away, one request at a time.
+
+function save() {
+  const snapshot = clone(draft);
+  const edit = ++edits;
+  saving = saving.then(async () => {
+    try {
+      const existing = state.items.find(i => sameKey(i, snapshot) && i.label);
+      if (snapshot.kind === null) {
+        if (existing) state = await api("DELETE", `${base()}/changes/${snapshot.before}-${snapshot.after}`);
+      } else {
+        const body = { before: snapshot.before, after: snapshot.after, kind: snapshot.kind };
+        if (snapshot.kind === "throw") body.throws = snapshot.throws;
+        state = await api("PUT", `${base()}/changes`, body);
+      }
+      showError(null);
+      const index = state.items.findIndex(i => sameKey(i, snapshot));
+      if (draft && sameKey(draft, snapshot) && index >= 0) current = index;
+      if (edit === edits) render();
+    } catch (e) {
+      showError(e);
+    }
+  });
+  render();
+  return saving;
+}
+
+function setKind(kind, advance = true) {
+  if (!draft) return;
+  draft.kind = kind;
+  if (kind === "throw") {
+    if (!draft.throws.length) draft.throws.push(newThrow());
+  } else {
+    draft.throws = [];
+    active = 0;
+  }
+  save().then(() => { if (advance && kind !== "throw") nextTodo(); });
+}
+
+const newThrow = () => ({ segment: null, bed: null, tips: Array(rec.slots).fill(null) });
+
+function setTip(slot, tip) {
+  if (!draft) return;
+  if (draft.kind !== "throw") {
+    draft.kind = "throw";
+    if (!draft.throws.length) draft.throws.push(newThrow());
+    active = 0;
+  }
+  draft.throws[active].tips[slot] = tip;
+  save();
+  $("#score").focus();
+}
+
+function commitScore() {
+  if (!draft) return;
+  if (draft.kind === null) {
+    const item = currentItem();
+    if (item && item.detected && item.detected.kind !== "throw") return setKind(item.detected.kind);
+    showError(new Error("click the tip of the dart, or say what this change was"));
+    return;
+  }
+  if (draft.kind !== "throw") return nextTodo();
+  const derived = derivedThrow(active);
+  let score;
+  try {
+    score = parseScore($("#score").value);
+  } catch (e) {
+    showError(e);
+    return;
+  }
+  score = score || (derived && derived.suggested) || (draft.throws[active].segment != null ? draft.throws[active] : null);
+  if (!score) { showError(new Error("type the Score, or click the tip in a calibrated camera for a suggestion")); return; }
+  Object.assign(draft.throws[active], { segment: score.segment, bed: score.bed });
+  const missing = draft.throws.findIndex(t => t.segment == null);
+  save().then(() => {
+    if (missing >= 0) { selectDart(missing); return; }
+    const item = currentItem();
+    const unfinished = item && item.label && item.label.throws && item.label.throws.find(t => !t.done);
+    if (unfinished) { showError(new Error("every camera with an image needs a tip, or right-click it as hidden")); return; }
+    nextTodo();
+  });
+}
+
+function selectDart(index) {
+  active = index;
+  $("#score").value = scoreInput(draft.throws[active]);
+  render();
+}
+
+function derivedThrow(index) {
+  const item = state.items.find(i => draft && sameKey(i, draft));
+  return item && item.label && item.label.throws ? item.label.throws[index] : null;
+}
+
+// Rendering
+
+function render() {
+  if (!rec) return;
+  renderList();
+  const item = currentItem();
+  const adding = current < 0;
+  $("#new-bar").hidden = !adding;
+  $("#change-title").textContent = adding ? "New change" : item ? `${frameTime(item.after)}` : "";
+  $("#change-detail").textContent = draft ? `frames ${draft.before} → ${draft.after}` +
+    (item && item.detected ? `, the engine saw a ${KINDS[item.detected.kind].toLowerCase()}` : item ? ", added by hand" : "") : "";
+  for (const b of $$("[data-kind]")) b.classList.toggle("on", !!draft && draft.kind === b.dataset.kind);
+  $("#clear-label").disabled = !draft || draft.kind === null;
+  for (const b of $$("[data-view]")) b.classList.toggle("on", (peek ? "before" : view) === b.dataset.view);
+  $("#overlay").classList.toggle("on", overlay);
+
+  const throwing = draft && draft.kind === "throw";
+  $("#throw-bar").hidden = !draft;
+  $("#remove-dart").hidden = !throwing;
+  $("#darts").replaceChildren(...(throwing ? draft.throws.map((t, i) => {
+    const derived = derivedThrow(i);
+    return el("span", { class: `dart${i === active ? " active" : ""}`, onclick: () => selectDart(i) },
+      `Dart ${i + 1}: ${scoreText(t)}`, derived && derived.done ? el("span", { class: "ok" }, " ✓") : null);
+  }) : []));
+  const derived = throwing ? derivedThrow(active) : null;
+  const suggestion = $("#suggestion");
+  suggestion.replaceChildren();
+  if (derived && derived.suggested) {
+    const cams = derived.cameras.filter(Boolean);
+    const disagree = cams.some(c => !sameScore(c.score, derived.suggested));
+    suggestion.append(...[el("span", {}, `suggested ${scoreText(derived.suggested)}`),
+      el("span", { class: "muted" }, ` from ${cams.length} camera${cams.length > 1 ? "s" : ""}`),
+      cams.length > 1 ? el("span", { class: derived.spread > 5 ? "bad" : derived.spread > 2 ? "warn" : "muted" },
+        `, ${derived.spread} mm apart`) : null,
+      disagree ? el("span", { class: "warn" }, ` (cameras disagree: ${derived.cameras.map(c => c ? scoreText(c.score) : "–").join(" / ")})`) : null,
+      derived.segment != null && !sameScore(derived, derived.suggested) ? el("span", { class: "warn" }, " — differs from what you entered") : null,
+    ].filter(Boolean));
+  } else if (throwing) {
+    suggestion.append(el("span", { class: "muted" }, "Calibrate the cameras to get a suggested Score."));
+  }
+  $("#score").placeholder = derived && derived.suggested ? scoreInput(derived.suggested) : "t20";
+  $("#score").disabled = !throwing;
+
+  $("#calibrate-bar").hidden = !calibrating;
+  $("#change-bar").hidden = !!calibrating;
+  $("#throw-bar").hidden = !draft || !!calibrating;
+  $("#calibrate").classList.toggle("on", !!calibrating);
+  if (calibrating) {
+    $("#calibrate-frame").value = calibrating.frame;
+    $("#calibrate-time").textContent = frameTime(calibrating.frame);
+  }
+  cameras.forEach(renderCamera);
+}
+
+// Cameras
+
+function buildCameras() {
+  cameras.length = 0;
+  const container = $("#cameras");
+  container.replaceChildren();
+  for (let slot = 0; slot < rec.slots; slot++) {
+    const canvas = el("canvas");
+    const camera = { slot, canvas, head: el("div", { class: "head" }), image: null, src: null,
+                     zoom: null, hover: null };
+    container.append(el("div", { class: "camera" }, camera.head, canvas));
+    attachPointer(camera);
+    cameras.push(camera);
+  }
+  new ResizeObserver(() => cameras.forEach(drawCamera)).observe(container);
+}
+
+function shownFrame() {
+  if (calibrating) return calibrating.frame;
+  if (!draft) return null;
+  return peek || view === "before" ? draft.before : draft.after;
+}
+
+function imageUrl(slot) {
+  if (!draft && !calibrating) return null;
+  const frame = shownFrame();
+  if (!hasImage(slot, frame)) return null;
+  if (calibrating || peek || view !== "difference") return `${base()}/frames/${frame}/${slot + 1}.jpg`;
+  if (!hasImage(slot, draft.before)) return `${base()}/frames/${frame}/${slot + 1}.jpg`;
+  return `${base()}/difference/${draft.before}/${draft.after}/${slot + 1}.jpg`;
+}
+
+function renderCamera(camera) {
+  const url = imageUrl(camera.slot);
+  if (url !== camera.src) {
+    camera.src = url;
+    if (url) {
+      const image = new Image();
+      image.onload = () => { if (camera.src === url) { camera.image = image; if (!camera.zoom) fit(camera); drawCamera(camera); } };
+      image.onerror = () => { if (camera.src === url) { camera.image = null; drawCamera(camera); } };
+      image.src = url;
+    } else {
+      camera.image = null;
+    }
+  }
+  renderCameraHead(camera);
+  drawCamera(camera);
+}
+
+function renderCameraHead(camera) {
+  const slot = camera.slot;
+  const parts = [el("b", {}, `Camera ${slot + 1}`)];
+  if (calibrating) {
+    const points = calibrating.points[slot];
+    const placed = points.filter(Boolean).length;
+    const proposed = calibrating.proposed[slot].filter(Boolean).length;
+    const cal = calibrationLabel(slot, calibrating.frame);
+    parts.push(el("span", { class: "small" }, `${placed} of 20 points`));
+    if (cal && cal.residuals) {
+      const worst = Math.max(...cal.residuals.filter(r => r != null));
+      parts.push(el("span", { class: `small ${worst > 3 ? "warn" : "muted"}` }, `fits within ${worst.toFixed(1)} px`));
+    }
+    if (cal && cal.problem && placed) parts.push(el("span", { class: "small bad" }, cal.problem));
+    if (placed < 20 && hasImage(slot, calibrating.frame)) {
+      const next = nextPoint(slot);
+      parts.push(el("span", { class: "small prompt" }, next == null ? "" : `click ${pointName(next)}`));
+    }
+    if (proposed) parts.push(el("button", { class: "small", onclick: () => acceptProposed(slot) }, `Accept ${proposed} proposed`));
+    if (placed) parts.push(el("button", { class: "small danger", onclick: () => clearCalibration(slot) }, "Clear"));
+    const others = state.calibrations[slot].filter(c => c.frame !== calibrating.frame);
+    if (others.length) parts.push(el("span", { class: "small muted" },
+      `also at frame ${others.map(c => c.frame).join(", ")}`));
+  } else if (!hasImage(slot, draft ? draft.after : 0)) {
+    parts.push(el("span", { class: "small muted" }, "no image"));
+  } else {
+    if (!calibrationAt(slot, draft ? draft.after : 0)) parts.push(el("span", { class: "small warn" }, "not calibrated"));
+    const t = draft && draft.kind === "throw" ? draft.throws[active] : null;
+    if (t) {
+      const tip = t.tips[slot];
+      const derived = derivedThrow(active);
+      const cam = derived && derived.cameras[slot];
+      parts.push(el("span", { class: "small" }, tip === "hidden" ? "tip hidden" : tip ? `tip: ${cam ? scoreText(cam.score) : "set"}` :
+        el("span", { class: "warn" }, "click the tip")));
+      if (tip) parts.push(el("button", { class: "small", onclick: () => setTip(slot, null) }, "Clear tip"));
+      if (tip !== "hidden") parts.push(el("button", { class: "small", onclick: () => setTip(slot, "hidden") }, "Hidden"));
+    }
+    if (camera.hover) parts.push(el("span", { class: "small muted" }, `cursor: ${camera.hover}`));
+  }
+  camera.head.replaceChildren(...parts);
+}
+
+// Zoom: camera.zoom = {scale, x, y}: canvas pixel = (image pixel - (x, y)) * scale.
+
+function canvasSize(camera) {
+  const rect = camera.canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  return [Math.max(1, Math.round(rect.width * ratio)), Math.max(1, Math.round(rect.height * ratio)), ratio];
+}
+
+function fitScale(camera) {
+  const [w, h] = canvasSize(camera);
+  return Math.min(w / camera.image.width, h / camera.image.height);
+}
+
+function fit(camera, whole = false) {
+  if (!camera.image) { camera.zoom = null; return; }
+  const [w, h] = canvasSize(camera);
+  const minimum = fitScale(camera);
+  let box = null;
+  if (!whole && !calibrating && draft) {
+    const item = currentItem();
+    const detected = item && item.detected && item.detected.boxes[camera.slot];
+    const tips = draft.throws.map(t => t.tips[camera.slot]).filter(t => Array.isArray(t));
+    if (tips.length) {
+      const xs = tips.map(t => t[0]), ys = tips.map(t => t[1]);
+      box = [Math.min(...xs) - 60, Math.min(...ys) - 60, Math.max(...xs) - Math.min(...xs) + 120, Math.max(...ys) - Math.min(...ys) + 120];
+    } else if (detected) {
+      box = [detected[0] - 40, detected[1] - 40, detected[2] + 80, detected[3] + 80];
+    }
+  }
+  if (!box) {
+    camera.zoom = { scale: minimum, x: (camera.image.width - w / minimum) / 2, y: (camera.image.height - h / minimum) / 2 };
+    return;
+  }
+  const scale = Math.max(minimum, Math.min(w / box[2], h / box[3], 6 * minimum));
+  camera.zoom = { scale, x: box[0] + box[2] / 2 - w / scale / 2, y: box[1] + box[3] / 2 - h / scale / 2 };
+}
+
+function fitAll(whole = false) { cameras.forEach(c => { c.zoom = null; if (c.image) fit(c, whole); }); }
+
+const toCanvas = (camera, p) => [(p[0] - camera.zoom.x) * camera.zoom.scale, (p[1] - camera.zoom.y) * camera.zoom.scale];
+
+function toImage(camera, event) {
+  const rect = camera.canvas.getBoundingClientRect();
+  const ratio = window.devicePixelRatio || 1;
+  const cx = (event.clientX - rect.left) * ratio, cy = (event.clientY - rect.top) * ratio;
+  return [camera.zoom.x + cx / camera.zoom.scale, camera.zoom.y + cy / camera.zoom.scale];
+}
+
+// Calibration, as the server last sent it
+
+function calibrationLabel(slot, frame) {
+  return state.calibrations[slot].find(c => c.frame === frame) || null;
+}
+
+function calibrationAt(slot, frame) {
+  const usable = state.calibrations[slot].filter(c => c.matrix);
+  if (!usable.length) return null;
+  const before = usable.filter(c => c.frame <= frame);
+  return (before.length ? before[before.length - 1] : usable[0]).matrix;
+}
+
+function project(matrix, [x, y]) {
+  const u = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2];
+  const v = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2];
+  const w = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2];
+  return w > 1e-12 ? [u / w, v / w] : null;
+}
+
+// Drawing
+
+function drawCamera(camera) {
+  const canvas = camera.canvas;
+  const [w, h, ratio] = canvasSize(camera);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, w, h);
+  if (!camera.image) {
+    g.fillStyle = "#888";
+    g.font = `${14 * ratio}px system-ui`;
+    g.fillText(camera.src ? "loading…" : "no image", 12 * ratio, 24 * ratio);
+    return;
+  }
+  if (!camera.zoom) fit(camera);
+  const z = camera.zoom;
+  g.imageSmoothingEnabled = z.scale < 2.5;
+  g.drawImage(camera.image, -z.x * z.scale, -z.y * z.scale, camera.image.width * z.scale, camera.image.height * z.scale);
+  const frame = shownFrame();
+  const label = calibrating ? calibrationLabel(camera.slot, frame) : null;
+  const matrix = calibrating ? label && label.matrix : calibrationAt(camera.slot, frame);
+  if (overlay && matrix) drawBoard(g, camera, matrix, ratio);
+  if (calibrating) drawCalibration(g, camera, ratio);
+  else drawTips(g, camera, ratio);
+}
+
+function drawBoard(g, camera, matrix, ratio) {
+  g.strokeStyle = "rgba(80, 255, 120, .55)";
+  g.lineWidth = ratio;
+  const path = (points) => {
+    g.beginPath();
+    let pen = false;
+    for (const p of points) {
+      const q = project(matrix, p);
+      if (!q) { pen = false; continue; }
+      const [x, y] = toCanvas(camera, q);
+      if (pen) g.lineTo(x, y); else g.moveTo(x, y);
+      pen = true;
+    }
+    g.stroke();
+  };
+  for (const r of RINGS) {
+    const points = [];
+    for (let a = 0; a <= 360; a += 2) points.push([r * Math.sin(a * Math.PI / 180), r * Math.cos(a * Math.PI / 180)]);
+    path(points);
+  }
+  for (let i = 0; i < 20; i++) {
+    const a = (i + 0.5) * Math.PI / 10;
+    path([[15.9 * Math.sin(a), 15.9 * Math.cos(a)], [170 * Math.sin(a), 170 * Math.cos(a)]]);
+  }
+}
+
+function cross(g, x, y, size, colour, width) {
+  g.strokeStyle = "#000";
+  g.lineWidth = width + 2;
+  for (const pass of [0, 1]) {
+    g.beginPath();
+    g.moveTo(x - size, y); g.lineTo(x - size / 3, y);
+    g.moveTo(x + size / 3, y); g.lineTo(x + size, y);
+    g.moveTo(x, y - size); g.lineTo(x, y - size / 3);
+    g.moveTo(x, y + size / 3); g.lineTo(x, y + size);
+    g.stroke();
+    g.strokeStyle = colour;
+    g.lineWidth = width;
+  }
+}
+
+function drawTips(g, camera, ratio) {
+  if (!draft || peek || view === "before") return;
+  const slot = camera.slot;
+  const item = currentItem();
+  const earlier = item ? item.on_board : [];
+  g.font = `${11 * ratio}px system-ui`;
+  for (const dart of earlier) {
+    const tip = dart.tips[slot];
+    if (!Array.isArray(tip)) continue;
+    const [x, y] = toCanvas(camera, tip);
+    cross(g, x, y, 7 * ratio, "#aaa", ratio);
+    g.fillStyle = "#ccc";
+    g.fillText(scoreText(dart), x + 8 * ratio, y - 6 * ratio);
+  }
+  if (draft.kind !== "throw") return;
+  draft.throws.forEach((t, i) => {
+    const derived = derivedThrow(i);
+    const expected = derived && derived.expected && derived.expected[slot];
+    if (i === active && expected) {
+      const [x, y] = toCanvas(camera, expected);
+      g.strokeStyle = "rgba(255,255,255,.85)";
+      g.setLineDash([3 * ratio, 3 * ratio]);
+      g.lineWidth = ratio;
+      g.beginPath(); g.arc(x, y, 9 * ratio, 0, 2 * Math.PI); g.stroke();
+      g.setLineDash([]);
+    }
+    const tip = t.tips[slot];
+    if (!Array.isArray(tip)) return;
+    const [x, y] = toCanvas(camera, tip);
+    cross(g, x, y, 12 * ratio, i === active ? "#ffd33d" : "#3dd6ff", 1.5 * ratio);
+    if (draft.throws.length > 1) {
+      g.fillStyle = i === active ? "#ffd33d" : "#3dd6ff";
+      g.fillText(String(i + 1), x + 6 * ratio, y + 14 * ratio);
+    }
+  });
+}
+
+function drawCalibration(g, camera, ratio) {
+  const slot = camera.slot;
+  const cal = calibrationLabel(slot, calibrating.frame);
+  g.font = `${11 * ratio}px system-ui`;
+  for (let i = 0; i < 20; i++) {
+    const placed = calibrating.points[slot][i];
+    const point = placed || calibrating.proposed[slot][i];
+    if (!point) continue;
+    const [x, y] = toCanvas(camera, point);
+    const residual = cal && cal.residuals && placed ? cal.residuals[i] : null;
+    const colour = residual != null && residual > 3 ? "#ff5b5b" : placed ? "#ffd33d" : "#ffffff";
+    g.strokeStyle = "#000";
+    g.lineWidth = 3 * ratio;
+    g.beginPath(); g.arc(x, y, 5 * ratio, 0, 2 * Math.PI); g.stroke();
+    g.strokeStyle = colour;
+    g.lineWidth = 1.5 * ratio;
+    g.setLineDash(placed ? [] : [2 * ratio, 2 * ratio]);
+    g.beginPath(); g.arc(x, y, 5 * ratio, 0, 2 * Math.PI); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = colour;
+    g.fillText(pointName(i), x + 7 * ratio, y - 7 * ratio);
+  }
+}
+
+// Mouse: click puts a tip or a Calibration point, drag pans, wheel zooms.
+
+function attachPointer(camera) {
+  const canvas = camera.canvas;
+  let down = null;
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!camera.image) return;
+    canvas.setPointerCapture(e.pointerId);
+    const grabbed = calibrating && e.button === 0 ? nearestPoint(camera, e) : null;
+    down = { x: e.clientX, y: e.clientY, zoom: { ...camera.zoom }, moved: false, button: e.button, grabbed };
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!camera.image) return;
+    if (!down) { hover(camera, e); return; }
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (Math.hypot(dx, dy) > 4) down.moved = true;
+    if (!down.moved) return;
+    if (down.grabbed != null) {
+      const p = toImage(camera, e);
+      calibrating.proposed[camera.slot][down.grabbed] = null;
+      calibrating.points[camera.slot][down.grabbed] = p;
+      drawCamera(camera);
+      return;
+    }
+    const ratio = window.devicePixelRatio || 1;
+    camera.zoom.x = down.zoom.x - dx * ratio / camera.zoom.scale;
+    camera.zoom.y = down.zoom.y - dy * ratio / camera.zoom.scale;
+    drawCamera(camera);
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!down) return;
+    const { moved, button, grabbed } = down;
+    down = null;
+    if (grabbed != null && moved) { saveCalibration(camera.slot); return; }
+    if (moved) return;
+    const p = toImage(camera, e);
+    if (calibrating) calibrationClick(camera, e, p, button);
+    else if (button === 0) setTip(camera.slot, [round1(p[0]), round1(p[1])]);
+    else if (button === 2) setTip(camera.slot, "hidden");
+  });
+  canvas.addEventListener("pointerleave", () => { camera.hover = null; renderCameraHead(camera); });
+  canvas.addEventListener("wheel", (e) => {
+    if (!camera.image) return;
+    e.preventDefault();
+    const before = toImage(camera, e);
+    const factor = Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015));
+    const minimum = fitScale(camera);
+    camera.zoom.scale = Math.max(minimum * 0.8, Math.min(camera.zoom.scale * factor, minimum * 40));
+    const after = toImage(camera, e);
+    camera.zoom.x += before[0] - after[0];
+    camera.zoom.y += before[1] - after[1];
+    drawCamera(camera);
+  }, { passive: false });
+}
+
+const round1 = (v) => Math.round(v * 10) / 10;
+
+let hoverBusy = false;
+async function hover(camera, event) {
+  if (calibrating || hoverBusy || !draft || !calibrationAt(camera.slot, draft.after)) return;
+  const [x, y] = toImage(camera, event);
+  hoverBusy = true;
+  try {
+    const at = await api("GET", `${base()}/locate?frame=${draft.after}&camera=${camera.slot + 1}&x=${x}&y=${y}`);
+    camera.hover = at.score ? scoreText(at.score) : null;
+    renderCameraHead(camera);
+  } catch (e) { /* the cursor has moved on */ }
+  finally { hoverBusy = false; }
+}
+
+// Calibrating
+
+function startCalibrating(frame) {
+  frame = frame ?? (draft ? draft.before : firstFrame());
+  calibrating = { frame, points: [], proposed: [], removed: [] };
+  for (let slot = 0; slot < rec.slots; slot++) {
+    const existing = calibrationLabel(slot, frame);
+    calibrating.points.push(existing ? clone(existing.points) : Array(20).fill(null));
+    calibrating.proposed.push(Array(20).fill(null));
+    calibrating.removed.push(new Set(existing && existing.matrix ? existing.points.flatMap((p, i) => p ? [] : [i]) : []));
+    if (!existing) {
+      // Start from the Calibration in use, for the labeler to check.
+      const matrix = calibrationAt(slot, frame);
+      if (matrix) calibrating.proposed[slot] = Array.from({ length: 20 }, (_, i) => project(matrix, pointPosition(i)));
+    }
+  }
+  fitAll(true);
+  render();
+}
+
+function stopCalibrating() {
+  calibrating = null;
+  fitAll();
+  render();
+}
+
+function nextPoint(slot) {
+  const placed = calibrating.points[slot], proposed = calibrating.proposed[slot], removed = calibrating.removed[slot];
+  return POINT_ORDER.find(i => !placed[i] && !proposed[i] && !removed.has(i)) ??
+    POINT_ORDER.find(i => !placed[i] && !removed.has(i));
+}
+
+function nearestPoint(camera, event) {
+  const p = toImage(camera, event);
+  const reach = 12 * (window.devicePixelRatio || 1) / camera.zoom.scale;
+  let best = null, distance = reach;
+  for (let i = 0; i < 20; i++) {
+    const q = calibrating.points[camera.slot][i] || calibrating.proposed[camera.slot][i];
+    if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) < distance) { best = i; distance = Math.hypot(q[0] - p[0], q[1] - p[1]); }
+  }
+  return best;
+}
+
+function calibrationClick(camera, event, p, button) {
+  const slot = camera.slot;
+  const near = nearestPoint(camera, event);
+  if (button === 2) {
+    if (near == null) return;
+    calibrating.points[slot][near] = null;
+    calibrating.proposed[slot][near] = null;
+    calibrating.removed[slot].add(near);
+  } else if (button === 0) {
+    if (near != null) {  // a click on a proposed point accepts it where it is
+      calibrating.points[slot][near] = calibrating.points[slot][near] || calibrating.proposed[slot][near];
+      calibrating.proposed[slot][near] = null;
+    } else {
+      const next = nextPoint(slot);
+      if (next == null) return;
+      calibrating.points[slot][next] = [round1(p[0]), round1(p[1])];
+      calibrating.proposed[slot][next] = null;
+      calibrating.removed[slot].delete(next);
+    }
+  } else {
+    return;
+  }
+  saveCalibration(slot);
+}
+
+function acceptProposed(slot) {
+  calibrating.proposed[slot].forEach((p, i) => {
+    if (p && !calibrating.points[slot][i]) calibrating.points[slot][i] = [round1(p[0]), round1(p[1])];
+  });
+  calibrating.proposed[slot] = Array(20).fill(null);
+  saveCalibration(slot);
+}
+
+function clearCalibration(slot) {
+  calibrating.points[slot] = Array(20).fill(null);
+  calibrating.proposed[slot] = Array(20).fill(null);
+  calibrating.removed[slot].clear();
+  saveCalibration(slot);
+}
+
+function saveCalibration(slot) {
+  const frame = calibrating.frame;
+  const points = calibrating.points[slot].map(p => p && [round1(p[0]), round1(p[1])]);
+  const placed = points.filter(Boolean).length;
+  render();
+  if (placed > 0 && placed < 4) return;  // not enough to fit yet: keep them here until there are
+  saving = saving.then(async () => {
+    try {
+      if (placed) state = await api("PUT", `${base()}/calibrations/${slot + 1}`, { frame, points });
+      else if (calibrationLabel(slot, frame)) state = await api("DELETE", `${base()}/calibrations/${slot + 1}/${frame}`);
+      showError(null);
+      const cal = calibrationLabel(slot, frame);
+      if (calibrating && calibrating.frame === frame && cal && cal.matrix) {
+        // Propose every point that hasn't been placed, where the fit puts it.
+        calibrating.proposed[slot] = calibrating.points[slot].map((p, i) =>
+          p || calibrating.removed[slot].has(i) ? null : project(cal.matrix, pointPosition(i)));
+      }
+    } catch (e) {
+      showError(e);
+    }
+    render();
+  });
+}
+
+// Adding a change the engine missed
+
+function startNewChange() {
+  const item = currentItem();
+  const last = lastFrame();
+  let before = item ? item.after : firstFrame();
+  if (before === last) before = rec.frames.numbers[rec.frames.numbers.length - 2] ?? last;
+  returnTo = Math.max(current, 0);
+  current = -1;
+  draft = { before, after: frameAfter(before), kind: null, throws: [] };
+  active = 0;
+  $("#new-before").value = draft.before;
+  $("#new-after").value = draft.after;
+  $("#score").value = "";
+  fitAll(true);
+  render();
+}
+
+function updateNewChange() {
+  const before = Number($("#new-before").value), after = Number($("#new-after").value);
+  if (!checkFrame(before) || !checkFrame(after)) return;
+  if (after <= before) { showError(new Error("the frame after the change must come after the frame before it")); return; }
+  showError(null);
+  draft.before = before;
+  draft.after = after;
+  render();
+}
+
+// Wiring
+
+$("#recording").addEventListener("change", (e) => openRecording(e.target.value).catch(showError));
+$("#todo-only").addEventListener("change", renderList);
+$("#complete").addEventListener("change", async (e) => {
+  if (e.target.checked && state.progress.to_review + state.progress.unfinished > 0 &&
+      !confirm("Some changes are still to do. Mark the Recording as fully labeled anyway?")) {
+    e.target.checked = false;
+    return;
+  }
+  try { state = await api("PUT", `${base()}/complete`, { complete: e.target.checked }); render(); }
+  catch (err) { showError(err); }
+});
+$("#help-button").addEventListener("click", () => { $("#help").hidden = !$("#help").hidden; });
+$("#prev").addEventListener("click", () => select(current - 1));
+$("#next").addEventListener("click", () => select(current + 1));
+$("#next-todo").addEventListener("click", nextTodo);
+for (const b of $$("[data-kind]")) b.addEventListener("click", () => setKind(b.dataset.kind));
+$("#clear-label").addEventListener("click", () => { draft.kind = null; draft.throws = []; save(); });
+$("#add-dart").addEventListener("click", () => {
+  if (!draft) return;
+  if (draft.kind !== "throw") { draft.kind = "throw"; draft.throws = []; }
+  draft.throws.push(newThrow());
+  active = draft.throws.length - 1;
+  $("#score").value = "";
+  save();
+});
+$("#remove-dart").addEventListener("click", () => {
+  draft.throws.splice(active, 1);
+  if (!draft.throws.length) draft.kind = null;
+  active = 0;
+  $("#score").value = draft.throws[0] ? scoreInput(draft.throws[0]) : "";
+  save();
+});
+for (const b of $$("[data-view]")) b.addEventListener("click", () => { view = b.dataset.view; render(); });
+$("#overlay").addEventListener("click", () => { overlay = !overlay; render(); });
+$("#fit").addEventListener("click", () => { fitAll(); render(); });
+$("#whole").addEventListener("click", () => { fitAll(true); render(); });
+$("#calibrate").addEventListener("click", () => calibrating ? stopCalibrating() : startCalibrating());
+$("#calibrate-frame").addEventListener("change", (e) => {
+  const frame = Number(e.target.value);
+  if (checkFrame(frame)) startCalibrating(frame);
+});
+$("#calibrate-done").addEventListener("click", stopCalibrating);
+$("#new-change").addEventListener("click", startNewChange);
+$("#new-cancel").addEventListener("click", () => select(returnTo));
+$("#new-before").addEventListener("change", updateNewChange);
+$("#new-after").addEventListener("change", updateNewChange);
+
+$("#score").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); commitScore(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); select(current - 1); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); select(current + 1); }
+  else if (e.key === "Escape") { e.target.blur(); }
+  e.stopPropagation();
+});
+$("#score").addEventListener("input", () => showError(null));
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const keys = {
+    Enter: () => calibrating ? stopCalibrating() : commitScore(),
+    ArrowUp: () => select(current - 1),
+    ArrowDown: () => select(current + 1),
+    " ": () => { if (!peek) { peek = true; render(); } },
+    v: () => { view = view === "difference" ? "after" : "difference"; render(); },
+    c: () => { overlay = !overlay; render(); },
+    f: () => { fitAll(!!calibrating); render(); },
+    n: () => setKind("none"),
+    k: () => setKind("takeout"),
+    s: () => setKind("scene"),
+  };
+  const action = keys[e.key];
+  if (!action || (calibrating && "nks".includes(e.key))) return;
+  e.preventDefault();
+  action();
+});
+document.addEventListener("keyup", (e) => { if (e.key === " " && peek) { peek = false; render(); } });
+
+loadRecordings().catch(showError);
+</script>
+</body>
+</html>

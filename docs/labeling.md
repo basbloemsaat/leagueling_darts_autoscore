@@ -1,0 +1,91 @@
+# Labeling
+
+**Labels** say what really happened in a **Recording**: where each **Throw**'s tip is in every camera's image, and its true **Score**. They are what the tip and **Calibration point** model is trained on (roadmap step 5), and what the engine's accuracy is measured against (step 7). Labeling is done on your own computer, not on the Board's (see [ADR 0010](adr/0010-label-off-the-box.md)).
+
+## Starting
+
+Download Recordings from the engine's web interface and unpack them into one directory:
+
+```sh
+mkdir -p ~/ochewatch-recordings && cd ~/ochewatch-recordings
+tar xf ~/Downloads/ochewatch-board3-20261220-213000.tar
+uv run --project <path to ochewatch> ochewatch label ~/ochewatch-recordings
+```
+
+Then open <http://localhost:8081/>. Pick a Recording at the top. Recordings unpacked while the tool is running show up when the page is reloaded. Labels are saved as you go, in `labels.json` inside each Recording's directory, so keep that directory together: the Recording and its Labels are one unit from now on.
+
+The tool has no password, so it only listens on this computer. `--listen 0.0.0.0:8081` makes it reachable from the network, for anyone who can reach it.
+
+Recordings can be [compacted](recording-format.md#compacting) before or after labeling: Labels refer to frames by number, and compacting keeps every frame a Label refers to, without renumbering any.
+
+To see how far labeling has got (and how close to the ~5,000 Throws of roadmap step 4):
+
+```sh
+uv run ochewatch label --summary ~/ochewatch-recordings
+```
+
+## Calibrating
+
+Do this first: it's what makes labeling fast. Choose **Calibrate**, pick a frame with as few darts in the board as possible, and in each camera click where four wires meet the outside of the double ring, in the order the tool asks (20/1, 6/10, 3/19, 11/14: a quarter turn apart). The tool then proposes the other sixteen Calibration points, drawn hollow, and the board's lines over the image. Zoom in (scroll), drag any point that is off onto the real spot, and **Accept** the rest. Right-click a point that can't be seen. A point drawn red is more than 3 pixels from where the others put it, so it was probably placed wrongly, or the lens bends the image there.
+
+A Calibration applies from its frame until the next Calibration of that camera, and before its frame if there is none earlier. Calibrate again after a change of camera position.
+
+## Labeling a change
+
+The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. **Space** shows the frame from before.
+
+- **A Throw:** click the tip of the new dart in each camera. If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Enter** to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
+- **Two darts in one change:** use **+ dart** and label each.
+- **A Takeout, a change of lighting or camera position, or nothing that matters** (a dart that wobbled, someone walking past): press **k**, **s** or **n**. For a Takeout or a change of lighting or camera position the engine detected, **Enter** confirms it.
+- **A Throw the engine missed:** use **Add a change the engine missed**, set the frames from before and after it, and label it.
+
+The Score is the truth the engine is measured against, so look at the tip rather than trusting the suggestion, especially near a wire. The tip is where the dart's point enters the board, not where the barrel appears to end.
+
+| Type | Score |
+|------|-------|
+| `t20` | treble 20 |
+| `d20` | double 20 |
+| `o20` | outer single 20 (between the treble and the double) |
+| `i20` | inner single 20 (between the outer bull and the treble) |
+| `25` | outer bull |
+| `b` | bull |
+| `x20` | Outside, beyond the double ring in the wedge of 20 |
+
+When you have been through the whole Recording, including any Throws the engine missed, tick **every Throw in this Recording is labeled**. Only Recordings marked like that can be used to measure how many Throws the engine misses.
+
+## labels.json
+
+```json
+{
+ "format": 1,
+ "complete": false,
+ "calibrations": [
+  [{"frame": 6, "points": [[669.8, 169.2], [701.0, 175.5], null, "..."]}],
+  [],
+  []
+ ],
+ "changes": [
+  {"before": 6, "after": 8, "kind": "throw",
+   "throws": [{"segment": 20, "bed": "treble", "tips": [[669.8, 169.2], "hidden", [519.2, 329.6]]}]},
+  {"before": 30, "after": 40, "kind": "takeout"}
+ ]
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `complete` | The labeler has been through the whole Recording, so every Throw in it is labeled, including any the engine missed. |
+| `calibrations` | Per camera slot, the Calibrations made for it, in order of `frame`. Each applies from its `frame` until the next. |
+| `points` | The 20 Calibration points in that camera's image: point *i* is where the wire clockwise of the *i*-th Segment from the top (20, 1, 18, 4, …) meets the outer edge of the double ring, so point 0 is between 20 and 1. Null for a point that can't be seen. |
+| `changes` | What really happened between two frames, in order of frame. |
+| `before`, `after` | The last still frame before the change and the first still frame after it, as frame numbers of the Recording. In a compacted Recording they needn't be next to each other in number, or in time. |
+| `kind` | `throw`, `takeout`, `scene` (the lighting changed or a camera moved), or `none` (nothing that matters). |
+| `throws` | For a `throw`: one entry per dart that landed. |
+| `segment`, `bed` | The true Score, as in the [Scorekeeper API](scorekeeper-api.md); both null while the labeler hasn't given it yet. |
+| `tips` | Per camera slot: where the tip is in the image at frame `after`, `"hidden"` if it can't be seen, or null if it hasn't been labeled or the camera has no image. |
+
+Pixel positions are in the full-resolution image, measured from its top-left corner, so the centre of the top-left pixel is (0.5, 0.5).
+
+A change the engine detected (in `changes.jsonl`) is matched to its Label by its `before` and `after` frames: the nearest recorded frame at or before it started, and at or after it settled. A detected change with no Label hasn't been reviewed yet. A Label whose frames match no detected change is one the engine missed.
+
+A Throw is fully labeled once it has a Score, and a tip or `"hidden"` in every camera that has an image at frame `after`. The darts in the board at any frame are the Throws since the last Takeout. A Takeout the engine detected counts as one until its Label says otherwise.

@@ -3,7 +3,8 @@
 A processing thread takes a FrameSet from the cameras ``PROCESSING_FPS``
 times a second, runs change detection on it and offers it to the current
 Recording. Settings can be changed while it runs; cameras are only reopened
-if their own settings changed.
+if their own settings changed. When a Recording stops, it's compacted in the
+background, unless that's switched off in the settings.
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from typing import Any
 from ochewatch._version import __version__
 from ochewatch.camera import Camera, CameraState, Frame, FrameSet, open_camera
 from ochewatch.change import Change, ChangeDetector, DetectorConfig
+from ochewatch.compaction import Compactor
 from ochewatch.recording import (
     Recorder,
     RecordingError,
@@ -100,11 +102,13 @@ class Engine:
         self._started_at = time.monotonic()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._compactor: Compactor | None = None
 
     # Lifecycle
 
     def start(self) -> None:
         self._open_cameras(range(CAMERA_SLOTS))
+        self._compactor = Compactor(self.recordings_dir, config=self._detector.config)
         self._thread = threading.Thread(target=self._run, name="engine", daemon=True)
         self._thread.start()
 
@@ -112,6 +116,8 @@ class Engine:
         self._stop.set()
         if self._thread is not None:
             self._thread.join()
+        if self._compactor is not None:
+            self._compactor.stop()
         with self._lock:
             recorder, self._recorder = self._recorder, None
             cameras, self._cameras = self._cameras, [None] * CAMERA_SLOTS
@@ -269,6 +275,27 @@ class Engine:
         with self._lock:
             if self._recorder is recorder:
                 self._recorder = None
+        if self.settings.compact_recordings and self._compactor is not None:
+            self._compactor.submit(recorder.name)
+
+    def compact_recording(self, name: str) -> None:
+        """Compacts a Recording in the background, also one that was interrupted."""
+        with self._lock:
+            if self._recorder is not None and self._recorder.name == name:
+                raise EngineError("stop the Recording before compacting it")
+        try:
+            find(self.recordings_dir, name)
+        except RecordingError as e:
+            raise NotFound(str(e)) from None
+        if self._compactor is None:
+            raise EngineError("the engine isn't running")
+        # Only the Recording being made can be unfinished on purpose, so any
+        # other one without a proper end was interrupted.
+        self._compactor.submit(name, force=True)
+
+    def compacting(self) -> list[str]:
+        """Recordings being compacted, or waiting for it."""
+        return self._compactor.busy() if self._compactor is not None else []
 
     def recordings(self) -> list[RecordingInfo]:
         return list_recordings(self.recordings_dir)
@@ -277,6 +304,8 @@ class Engine:
         with self._lock:
             if self._recorder is not None and self._recorder.name == name:
                 raise EngineError("stop the Recording before downloading it")
+        if name in self.compacting():
+            raise EngineError("the Recording is being compacted; download it once that's done")
         try:
             return find(self.recordings_dir, name)
         except RecordingError as e:
@@ -286,6 +315,8 @@ class Engine:
         with self._lock:
             if self._recorder is not None and self._recorder.name == name:
                 raise EngineError("stop the Recording before deleting it")
+        if name in self.compacting():
+            raise EngineError("the Recording is being compacted; delete it once that's done")
         try:
             delete(self.recordings_dir, name)
         except RecordingError as e:
@@ -333,5 +364,6 @@ class Engine:
             },
             "changes": [c.to_json() for c in changes],
             "recording": recording,
+            "compacting": self.compacting(),
             "disk_free": shutil.disk_usage(self.recordings_dir).free,
         }

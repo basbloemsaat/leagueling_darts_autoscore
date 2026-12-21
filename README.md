@@ -34,7 +34,18 @@ To install ochewatch on a Board's computer, so it starts by itself at boot, see 
 
 Settings, the admin password and Recordings are kept in `~/.local/share/ochewatch` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
 
-ochewatch doesn't score darts yet (roadmap steps 4–6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling. See [docs/recording-format.md](docs/recording-format.md).
+ochewatch doesn't score darts yet (roadmap steps 5–6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling. See [docs/recording-format.md](docs/recording-format.md).
+
+## Labeling
+
+Downloaded Recordings are labeled on your own computer, in a local web page: where each Throw's tip is in every camera, and its true Score.
+
+```sh
+uv run ochewatch label ~/ochewatch-recordings      # then open http://localhost:8081/
+uv run ochewatch label --summary ~/ochewatch-recordings
+```
+
+See [docs/labeling.md](docs/labeling.md) for how, and for the format of the Labels. The engine compacts each Recording when it stops, removing most of the frames in which nothing happens without disturbing Labels; `uv run ochewatch compact` does the same for Recordings that weren't (see [docs/recording-format.md](docs/recording-format.md#compacting)).
 
 ## Development
 
@@ -49,8 +60,9 @@ uvx ruff check
 mkdir -p /tmp/ochewatch && printf '[cameras]\ndevices = ["synthetic", "synthetic", "synthetic"]\n' > /tmp/ochewatch/settings.toml
 uv run ochewatch run --data-dir /tmp/ochewatch    # then open http://localhost:8080/
 
-# Replay a Recording through change detection:
+# Replay a Recording through change detection, or label it:
 uv run ochewatch detect /tmp/ochewatch/recordings/board1-20261220-213000
+uv run ochewatch label /tmp/ochewatch/recordings
 
 # Try the reporting client against the test Scorekeeper:
 uv run test-scorekeeper

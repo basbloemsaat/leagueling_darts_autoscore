@@ -55,6 +55,7 @@ Open `http://<computer>:8080/` from a phone or laptop on the same network, using
 3. Assign the three **cameras**. They're listed by name and the USB port they're plugged into. Check the live images to see which camera is which.
 4. Choose the **camera resolution**. 1280×720 is the default; use a lower one only if a camera can't keep up.
 5. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
+6. Leave **Compact Recordings when they stop** on, unless you need every recorded frame.
 
 Settings take effect straight away, without a restart.
 
@@ -66,7 +67,7 @@ journalctl -u ochewatch -f          # follow the log
 sudo systemctl restart ochewatch    # restart it
 ```
 
-Settings, the admin password and Recordings are kept in `/var/lib/ochewatch`. Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. Download Recordings from the web interface and delete them there once they're copied off.
+Settings, the admin password and Recordings are kept in `/var/lib/ochewatch`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. When a Recording stops, ochewatch compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
 
 **Forgotten admin password:** delete the password file and restart. The next person to open the web interface chooses a new one, so open it yourself right away.
 

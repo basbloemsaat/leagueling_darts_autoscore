@@ -6,6 +6,8 @@ A **Recording** is continuous footage from every camera of one **Board**, made d
 
 A Recording keeps about 4 frames per second from each camera, while change detection runs live at 10. That's enough to see the board before and after every dart, and to replay change detection, which works on capture times rather than frame counts, so it behaves the same at either rate. Three 720p cameras come to roughly 3.5 GB per hour. A Recording stops by itself when the disk has less than 1 GB free.
 
+Most of that is the board standing still between darts. The engine [compacts](#compacting) each Recording when it stops, which removes most of those frames.
+
 ## Layout
 
 A downloaded Recording is an uncompressed tar of one directory:
@@ -19,9 +21,10 @@ board3-20261220-213000/
   cam1/000002.jpg
   cam2/000001.jpg
   cam3/                empty if slot 3 had no camera
+  labels.json         added by the labeling tool (see labeling.md)
 ```
 
-Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers are shared between cameras: `cam1/000017.jpg` and `cam2/000017.jpg` were taken at the same moment.
+Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers are shared between cameras: `cam1/000017.jpg` and `cam2/000017.jpg` were taken at the same moment. A frame keeps its number for good: Labels refer to frames by number, so a compacted Recording has gaps in its numbering rather than renumbered frames.
 
 ### recording.json
 
@@ -38,11 +41,12 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
   "frames": 10971,
   "dropped": 0,
   "bytes": 2534178811,
-  "stop_reason": "stopped"
+  "stop_reason": "stopped",
+  "compacted": {"time": "2026-12-21T10:02:13.411Z", "keep": 4, "removed": 8204}
 }
 ```
 
-`stopped` is null while recording, and stays null if ochewatch crashed or lost power during the Recording. The frames written up to then are still usable. `dropped` counts frames skipped because the disk couldn't keep up. `stop_reason` is `stopped`, `ochewatch stopped`, `disk almost full`, or `error: ...`.
+`stopped` is null while recording, and stays null if ochewatch crashed or lost power during the Recording. The frames written up to then are still usable. `dropped` counts frames skipped because the disk couldn't keep up. `stop_reason` is `stopped`, `ochewatch stopped`, `disk almost full`, or `error: ...`. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
 
 ### frames.jsonl
 
@@ -52,7 +56,7 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
 
 | Field     | Meaning |
 |-----------|---------|
-| `frame`   | Frame number, from 1. |
+| `frame`   | Frame number, from 1. Numbers only go up; in a compacted Recording, some are left out. |
 | `t`       | Seconds since the first frame, from a clock that never jumps. Use this for timing. |
 | `time`    | Wall-clock time (UTC), for matching against what people noted down. |
 | `cameras` | Per camera slot: seconds since the first frame at which that camera captured its image, or null if the slot had no current image (so there's no JPEG either). |
@@ -79,3 +83,20 @@ The live engine sees 10 frames per second, so `t_before` and `t_after` don't alw
 ## Replaying
 
 `ochewatch detect <directory>` runs change detection over a Recording and prints what it finds, for tuning detection against real footage. In Python, `ochewatch.recording.read_frames(directory)` yields the Recording frame by frame in the form the engine uses.
+
+`ochewatch label <directory>` opens it in the labeling tool; see [labeling.md](labeling.md).
+
+## Compacting
+
+The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that usually takes seconds, and a few minutes for hours of play on a Raspberry Pi. A Recording that wasn't compacted, because it was made with the setting off, or stopped because ochewatch stopped, or was interrupted, has a **Compact** button in the web interface. Compacting is safe to interrupt: if ochewatch stops while compacting, the Recording is left as it was.
+
+Downloaded Recordings can be compacted with the `compact` command, too:
+
+```sh
+uv run ochewatch compact --dry-run ~/ochewatch-recordings    # what would be removed
+uv run ochewatch compact ~/ochewatch-recordings              # every Recording in there, or name just one
+```
+
+Of each run of frames in which nothing changed, compacting keeps 4 (`--keep` to change it): the first and the last, which are the frames just after and just before a change, and two in between. Frames count as unchanged the way change detection sees it: in every camera, less than `min_change` of the view differs from the first frame of the run, so sensor noise doesn't count, and slow drift such as fading daylight still ends a run eventually. Kept frames keep their numbers, and every frame that a Label refers to, or that a change in `changes.jsonl` is matched to, is kept as well, so Labels made before compacting stay valid. Change detection replayed over a compacted Recording finds the same changes, though it may report them settling a little later.
+
+The removed frames are deleted, so keep a copy of the original if you might want them back. The `compact` command only compacts a Recording that was stopped properly, so one that is still recording is never touched; `--force` also compacts Recordings that were interrupted. Compacting a Recording again removes nothing more at the same `--keep`. Don't compact a Recording while it's open in the labeling tool: restart the tool afterwards.

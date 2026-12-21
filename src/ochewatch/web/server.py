@@ -8,36 +8,31 @@ password.
     PUT    /api/settings                    change settings; omitted ones stay as they are (admin)
     GET    /api/devices                     cameras that can be assigned
     GET    /api/cameras/{slot}/preview.jpg  latest frame of camera 1-3
-    GET    /api/recordings                  every Recording
+    GET    /api/recordings                  every Recording, and whether it's being compacted
     POST   /api/recordings                  start a Recording         (admin)
     POST   /api/recordings/stop             stop it                   (admin)
     GET    /api/recordings/{name}.tar       download a Recording      (admin)
+    POST   /api/recordings/{name}/compact   compact a Recording       (admin)
     DELETE /api/recordings/{name}           delete a Recording        (admin)
     POST   /api/admin/setup                 choose the first password
     POST   /api/admin/login
     POST   /api/admin/logout
     POST   /api/admin/password              change the password       (admin)
 
-Requests that change something must send JSON (if they have a body) and
-must not come from another site; together with a SameSite=Strict cookie that
-stops other web pages from making changes on an admin's behalf. Requests must
-also be addressed to an IP address or a local name, so another site can't
-pose as this one by pointing its own domain name here (DNS rebinding).
+Requests that change something must send JSON and must not come from
+another site (see ``ochewatch.web.base``); together with a SameSite=Strict
+cookie that stops other web pages from making changes on an admin's behalf.
 """
 
 from __future__ import annotations
 
-import ipaddress
-import json
 import logging
 import re
 import socket
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
+from http.server import ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
 
 import cv2
 
@@ -46,23 +41,14 @@ from ochewatch.engine import Engine, EngineError, NotFound
 from ochewatch.recording import write_tar
 from ochewatch.settings import CAMERA_SLOTS, RESOLUTIONS, Settings, SettingsError, format_resolution
 from ochewatch.web.auth import SESSION_TTL, Admin, AuthError, TooManyAttempts
+from ochewatch.web.base import BaseHandler, HTTPError, Route, is_local_host
+
+__all__ = ["Handler", "WebServer", "is_local_host", "make_server"]
 
 log = logging.getLogger(__name__)
 
 COOKIE = "ochewatch_session"
-MAX_BODY = 64 * 1024
 PREVIEW_WIDTH = 640
-LOCAL_DOMAINS = (".local", ".localhost", ".lan", ".home", ".home.arpa", ".internal")
-"""Domains that nobody can register on the internet."""
-
-
-class HTTPError(Exception):
-    def __init__(self, status: HTTPStatus, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-
-
-Route = tuple[str, re.Pattern[str], str, bool]  # method, path, handler name, admin only
 
 ROUTES: list[Route] = [
     ("GET", re.compile(r"/"), "route_page", False),
@@ -76,6 +62,7 @@ ROUTES: list[Route] = [
     ("POST", re.compile(r"/api/recordings/stop"), "route_stop_recording", True),
     ("GET", re.compile(r"/api/recordings/([^/]+)\.tar"), "route_download_recording", True),
     ("DELETE", re.compile(r"/api/recordings/([^/]+)"), "route_delete_recording", True),
+    ("POST", re.compile(r"/api/recordings/([^/]+)/compact"), "route_compact_recording", True),
     ("POST", re.compile(r"/api/admin/setup"), "route_setup", False),
     ("POST", re.compile(r"/api/admin/login"), "route_login", False),
     ("POST", re.compile(r"/api/admin/logout"), "route_logout", False),
@@ -83,86 +70,20 @@ ROUTES: list[Route] = [
 ]
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(BaseHandler):
     server: WebServer
-    server_version = "ochewatch"
-    protocol_version = "HTTP/1.1"
+    routes = ROUTES
 
-    def do_GET(self) -> None:
-        self._dispatch("GET")
-
-    def do_POST(self) -> None:
-        self._dispatch("POST")
-
-    def do_PUT(self) -> None:
-        self._dispatch("PUT")
-
-    def do_DELETE(self) -> None:
-        self._dispatch("DELETE")
-
-    # Plumbing
-
-    def _dispatch(self, method: str) -> None:
-        url = urlsplit(self.path)
-        self.query = parse_qs(url.query)
-        self._body_read = False
-        try:
-            self._check_host()
-            allowed = []
-            for route_method, pattern, name, admin_only in ROUTES:
-                match = pattern.fullmatch(url.path)
-                if not match:
-                    continue
-                if route_method != method:
-                    allowed.append(route_method)
-                    continue
-                if method != "GET":
-                    self._check_same_origin()
-                if admin_only and not self._logged_in():
-                    raise HTTPError(HTTPStatus.UNAUTHORIZED, "log in as admin first")
-                getattr(self, name)(*match.groups())
-                return
-            if allowed:
-                raise HTTPError(HTTPStatus.METHOD_NOT_ALLOWED, f"use {' or '.join(allowed)}")
-            raise HTTPError(HTTPStatus.NOT_FOUND, "not found")
-        except HTTPError as e:
-            self._send_json({"error": str(e)}, e.status)
-        except NotFound as e:
-            self._send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
-        except EngineError as e:
-            self._send_json({"error": str(e)}, HTTPStatus.CONFLICT)
-        except TooManyAttempts as e:
-            self._send_json({"error": str(e)}, HTTPStatus.TOO_MANY_REQUESTS)
-        except (SettingsError, AuthError) as e:
-            self._send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except Exception:
-            log.exception("%s %s failed", method, self.path)
-            self._send_json({"error": "internal error, see the ochewatch log"}, HTTPStatus.INTERNAL_SERVER_ERROR)
-
-    def _check_host(self) -> None:
-        host = self.headers.get("Host")
-        if host and not is_local_host(host):
-            raise HTTPError(HTTPStatus.FORBIDDEN, "open ochewatch by the computer's IP address or its local name")
-
-    def _check_same_origin(self) -> None:
-        origin = self.headers.get("Origin")
-        if origin and urlsplit(origin).netloc != self.headers.get("Host"):
-            raise HTTPError(HTTPStatus.FORBIDDEN, "requests from other sites are not allowed")
-
-    def _json_body(self) -> Any:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            raise HTTPError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request too large")
-        body = self.rfile.read(length)
-        self._body_read = True
-        if self.headers.get_content_type() != "application/json":
-            raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send JSON")
-        try:
-            return json.loads(body)
-        except ValueError as e:
-            raise HTTPError(HTTPStatus.BAD_REQUEST, f"invalid JSON: {e}") from None
+    def error_status(self, error: Exception) -> HTTPStatus | None:
+        if isinstance(error, NotFound):
+            return HTTPStatus.NOT_FOUND
+        if isinstance(error, EngineError):
+            return HTTPStatus.CONFLICT
+        if isinstance(error, TooManyAttempts):
+            return HTTPStatus.TOO_MANY_REQUESTS
+        if isinstance(error, (SettingsError, AuthError)):
+            return HTTPStatus.BAD_REQUEST
+        return None
 
     def _token(self) -> str | None:
         try:
@@ -180,31 +101,10 @@ class Handler(BaseHTTPRequestHandler):
             return f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"
         return f"{COOKIE}={token}; Path=/; Max-Age={SESSION_TTL}; HttpOnly; SameSite=Strict"
 
-    def _send(self, body: bytes, content_type: str, status: HTTPStatus = HTTPStatus.OK,
-              headers: dict[str, str] | None = None) -> None:
-        if not self._body_read and self.headers.get("Content-Length"):
-            self.rfile.read(min(int(self.headers["Content-Length"]), MAX_BODY))  # keep the connection usable
-            self._body_read = True
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for name, value in (headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _send_json(self, data: Any, status: HTTPStatus = HTTPStatus.OK, headers: dict[str, str] | None = None) -> None:
-        self._send(json.dumps(data).encode(), "application/json", status, headers)
-
-    def log_message(self, format: str, *args: object) -> None:
-        log.debug("%s %s", self.address_string(), format % args)
-
     # Pages and status
 
     def route_page(self) -> None:
-        html = files("ochewatch.web").joinpath("index.html").read_bytes()
-        self._send(html, "text/html; charset=utf-8")
+        self._send_page("index.html")
 
     def route_get_status(self) -> None:
         status = self.server.engine.status()
@@ -252,7 +152,8 @@ class Handler(BaseHTTPRequestHandler):
     # Recordings
 
     def route_get_recordings(self) -> None:
-        self._send_json([r.to_json() for r in self.server.engine.recordings()])
+        compacting = set(self.server.engine.compacting())
+        self._send_json([{**r.to_json(), "compacting": r.name in compacting} for r in self.server.engine.recordings()])
 
     def route_start_recording(self) -> None:
         name = self.server.engine.start_recording()
@@ -270,6 +171,10 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         write_tar(path, self.wfile)
+
+    def route_compact_recording(self, name: str) -> None:
+        self.server.engine.compact_recording(name)
+        self._send_json({"compacting": self.server.engine.compacting()}, HTTPStatus.ACCEPTED)
 
     def route_delete_recording(self, name: str) -> None:
         self.server.engine.delete_recording(name)
@@ -298,30 +203,6 @@ class Handler(BaseHTTPRequestHandler):
         body = self._json_body_dict()
         token = self.server.admin.change_password(_text(body, "current"), _text(body, "new"))
         self._send_json({"logged_in": True}, headers={"Set-Cookie": self._session_cookie(token)})
-
-    def _json_body_dict(self) -> dict[str, Any]:
-        data = self._json_body()
-        if not isinstance(data, dict):
-            raise HTTPError(HTTPStatus.BAD_REQUEST, "send a JSON object")
-        return data
-
-
-def is_local_host(host: str) -> bool:
-    """Whether a Host header names this computer in a way that a website on
-    the internet can't: an IP address, a name without a domain, a name in a
-    local domain, or this computer's own full name."""
-    try:
-        name = (urlsplit(f"//{host}").hostname or "").removesuffix(".")
-    except ValueError:
-        return False
-    try:
-        ipaddress.ip_address(name)
-        return True
-    except ValueError:
-        pass
-    if not name:
-        return False
-    return "." not in name or name.endswith(LOCAL_DOMAINS) or name == socket.gethostname().lower()
 
 
 def _text(data: dict[str, Any], key: str) -> str:

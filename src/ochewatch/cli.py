@@ -2,6 +2,8 @@
 
     ochewatch run       run the engine and its web interface
     ochewatch detect    replay a Recording through change detection
+    ochewatch label     label the Throws in Recordings, in a local web page
+    ochewatch compact   remove frames from Recordings where nothing happens
 """
 
 from __future__ import annotations
@@ -44,6 +46,23 @@ def main(argv: Sequence[str] | None = None) -> None:
     detect = commands.add_parser("detect", help="replay a Recording through change detection and print the changes")
     detect.add_argument("recording", type=Path, help="the Recording's directory")
 
+    label = commands.add_parser("label", help="label the Throws in Recordings, in a local web page")
+    label.add_argument("path", type=Path, help="a Recording's directory, or a directory of Recordings")
+    label.add_argument(
+        "--listen", type=listen_address, default=("127.0.0.1", 8081), metavar="HOST:PORT",
+        help="address for the labeling page (default: 127.0.0.1:8081, only this computer; "
+             "there's no password, so anyone who can reach it can change the Labels)",
+    )
+    label.add_argument("--summary", action="store_true", help="print how far labeling has got, and exit")
+
+    compact = commands.add_parser("compact", help="remove frames from Recordings where nothing happens")
+    compact.add_argument("path", type=Path, help="a Recording's directory, or a directory of Recordings")
+    compact.add_argument("--keep", type=int, default=4, metavar="N",
+                         help="frames to keep of each run of frames that are the same (default: %(default)s)")
+    compact.add_argument("--dry-run", action="store_true", help="only say what would be removed")
+    compact.add_argument("--force", action="store_true",
+                         help="also compact Recordings that were interrupted (never one that's still recording)")
+
     args = parser.parse_args(argv)
     # Under systemd the journal timestamps every line itself.
     timestamp = "" if os.environ.get("JOURNAL_STREAM") else "%(asctime)s "
@@ -53,6 +72,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     if args.command == "run":
         run_engine(args.data_dir, args.listen)
+    elif args.command == "compact":
+        compact_recordings(args.path, args.keep, args.dry_run, args.force)
+    elif args.command == "label":
+        if args.summary:
+            print_label_summary(args.path)
+        else:
+            run_labeler(args.path, args.listen)
     else:
         detect_changes(args.recording)
 
@@ -113,6 +139,80 @@ def detect_changes(directory: Path) -> None:
     except RecordingError as e:
         sys.exit(f"ochewatch: {e}")
     print(f"{count} changes (per camera: changed / largest movement)")
+
+
+
+def run_labeler(path: Path, listen: tuple[str, int]) -> None:
+    from ochewatch.recording import METADATA
+    from ochewatch.web.labeler import make_label_server
+
+    if not path.is_dir():
+        sys.exit(f"ochewatch: {path} is not a directory (unpack a downloaded Recording with tar xf first)")
+    server = make_label_server(*listen, path)
+    host, port = server.server_address[:2]
+    shown = "localhost" if host in ("0.0.0.0", "::", "127.0.0.1", "::1") else host
+    what = f"Recording {path.name}" if (path / METADATA).is_file() else f"the Recordings in {path}"
+    log.info("labeling %s at http://%s:%d/", what, shown, port)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+
+
+def print_label_summary(path: Path) -> None:
+    from ochewatch.labels import LabelError, summary
+    from ochewatch.recording import RecordingError
+
+    try:
+        rows = summary(path)
+    except (RecordingError, LabelError) as e:
+        sys.exit(f"ochewatch: {e}")
+    if not rows:
+        sys.exit(f"ochewatch: no Recordings in {path}")
+    width = max(len(name) for name, _ in rows)
+    print(f"{'Recording':<{width}}  {'Throws':>6}  {'unfinished':>10}  {'to review':>9}")
+    for name, p in rows:
+        done = "  fully labeled" if p.complete else ""
+        print(f"{name:<{width}}  {p.throws:>6}  {p.unfinished:>10}  {p.to_review:>9}{done}")
+    if len(rows) > 1:
+        total = sum(p.throws for _, p in rows)
+        print(f"{'total':<{width}}  {total:>6}  {sum(p.unfinished for _, p in rows):>10}  "
+              f"{sum(p.to_review for _, p in rows):>9}")
+
+
+
+def compact_recordings(path: Path, keep: int, dry_run: bool, force: bool) -> None:
+    from ochewatch.compaction import compact
+    from ochewatch.labels import LabelError
+    from ochewatch.recording import METADATA, RecordingError, list_recordings
+
+    if keep < 2:
+        sys.exit("ochewatch: --keep must be at least 2: the first and last frame of each run")
+    if (path / METADATA).is_file():
+        directories = [path]
+    else:
+        directories = [path / info.name for info in reversed(list_recordings(path))]
+    if not directories:
+        sys.exit(f"ochewatch: no Recordings in {path}")
+    failed = False
+    freed = 0
+    for directory in directories:
+        try:
+            result = compact(directory, keep, dry_run=dry_run, force=force)
+        except (RecordingError, LabelError) as e:
+            print(f"{directory.name}: skipped: {e}", file=sys.stderr)
+            failed = True
+            continue
+        freed += result.bytes_freed
+        verb = "would keep" if dry_run else "kept"
+        print(f"{result.name}: {verb} {result.kept} of {result.frames} frames, "
+              f"{'would free' if dry_run else 'freed'} {result.bytes_freed / 1e9:.2f} GB")
+    if len(directories) > 1:
+        print(f"{'would free' if dry_run else 'freed'} {freed / 1e9:.2f} GB in total")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

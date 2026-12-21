@@ -10,6 +10,7 @@ from urllib.error import HTTPError
 import cv2
 import numpy as np
 import pytest
+from conftest import wait_for
 
 from ochewatch.web import auth
 from ochewatch.web import server as web
@@ -196,9 +197,17 @@ def test_recordings(client):
     status, data = client.json("POST", "/api/recordings/stop")
     assert status == 200 and data["complete"] and data["frames"] >= 2
 
+    wait_for(lambda: client.json("GET", "/api/status")[1]["compacting"] == [])  # it's compacted when it stops
     status, listing = client.json("GET", "/api/recordings")
     assert [r["name"] for r in listing] == [name]
     assert listing[0]["bytes"] > 0
+    assert listing[0]["compacted"]["keep"] == 4 and listing[0]["compacting"] is False
+
+    assert Client(client.base).json("POST", f"/api/recordings/{name}/compact")[0] == 401
+    status, data = client.json("POST", f"/api/recordings/{name}/compact")
+    assert status == 202
+    wait_for(lambda: client.json("GET", "/api/status")[1]["compacting"] == [])
+    assert client.json("POST", "/api/recordings/board5-nope/compact")[0] == 404
 
     stranger = Client(client.base)
     assert stranger.request("GET", f"/api/recordings/{name}.tar")[0] == 401

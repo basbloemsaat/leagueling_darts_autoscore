@@ -24,6 +24,10 @@ _Avoid_: Reference point, marker, anchor
 Footage from all cameras of one **Board**, captured during play so its **Throws** can be labeled for training or evaluation.
 _Avoid_: Session, capture, dataset
 
+**Label**:
+A person's record of what really happened in a **Recording**: for each **Throw**, its true **Score** and where its tip is in each camera's image.
+_Avoid_: Annotation, ground truth (for the record itself), tag
+
 **Scorekeeper**:
 The external software that receives **Throws** and applies game rules to them: the league system, the test API, or a future game app.
 _Avoid_: League software, consumer, client, backend

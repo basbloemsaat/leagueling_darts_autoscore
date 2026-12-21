@@ -242,10 +242,15 @@ class Recorder:
         return self._start_at
 
     def _write_metadata(self) -> None:
-        path = self.directory / METADATA
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self._metadata, indent=2) + "\n")
-        tmp.replace(path)
+        write_metadata(self.directory, self._metadata)
+
+
+def write_metadata(directory: Path, metadata: dict[str, Any]) -> None:
+    """Writes ``recording.json`` atomically, so a crash never leaves half a file."""
+    path = directory / METADATA
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(metadata, indent=2) + "\n")
+    tmp.replace(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +274,7 @@ class RecordingInfo:
             "bytes": self.bytes,
             "complete": self.complete,
             "stop_reason": m.get("stop_reason"),
+            "compacted": m.get("compacted"),
         }
 
 

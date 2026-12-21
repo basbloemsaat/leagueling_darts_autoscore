@@ -1,11 +1,14 @@
+import json
+import threading
 import time
 
 import pytest
 from conftest import wait_for
 from test_change import with_dart, with_hand
 
+from ochewatch import compaction
 from ochewatch.change import ChangeKind
-from ochewatch.engine import EngineError
+from ochewatch.engine import EngineError, NotFound
 from ochewatch.recording import read_frames
 from ochewatch.settings import Settings, load
 
@@ -110,7 +113,9 @@ def test_recording(engine):
     with pytest.raises(EngineError, match="not recording"):
         engine.stop_recording()
 
+    wait_for(lambda: not engine.compacting())
     directory = engine.recording_path(name)
+    assert json.loads((directory / "recording.json").read_text())["compacted"]["keep"] == 4
     assert (directory / "changes.jsonl").read_text().count('"kind": "throw"') == 1
     frames = list(read_frames(directory))
     assert frames[0].frames[2] is None and frames[0].frames[0] is not None
@@ -142,3 +147,79 @@ def test_stopping_the_engine_finishes_the_recording(engine):
     assert info.complete
     assert info.metadata["stop_reason"] == "ochewatch stopped"
     assert all(c.closed for c in engine.fake_cameras.made)
+
+
+def record(engine, seconds=1.0):
+    name = engine.start_recording()
+    time.sleep(seconds)
+    engine.stop_recording()
+    return name
+
+
+def metadata(engine, name):
+    return next(i for i in engine.recordings() if i.name == name).metadata
+
+
+def test_compacting_can_be_switched_off_and_done_on_request(engine):
+    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), compact_recordings=False))
+    time.sleep(0.3)
+    name = record(engine, 1.5)
+    assert engine.compacting() == []
+    assert "compacted" not in metadata(engine, name)
+    frames = metadata(engine, name)["frames"]
+    assert frames >= 5
+
+    engine.compact_recording(name)
+    wait_for(lambda: not engine.compacting())
+    assert metadata(engine, name)["compacted"]["removed"] == frames - 4  # nothing changed on the board
+    with pytest.raises(NotFound):
+        engine.compact_recording("board5-nope")
+
+
+def test_an_interrupted_recording_can_be_compacted_but_not_one_in_progress(engine):
+    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), compact_recordings=False))
+    time.sleep(0.3)
+    name = record(engine, 1.5)
+    path = engine.recording_path(name) / "recording.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "stopped": None}))
+    engine.compact_recording(name)
+    wait_for(lambda: not engine.compacting())
+    assert "compacted" in metadata(engine, name)
+
+    current = engine.start_recording()
+    with pytest.raises(EngineError, match="stop the Recording before compacting"):
+        engine.compact_recording(current)
+
+
+def test_a_recording_being_compacted_cant_be_downloaded_or_deleted(engine, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(compaction, "compact", lambda *args, **kwargs: release.wait(5))
+    time.sleep(0.3)
+    name = record(engine, 0.5)
+    assert engine.compacting() == [name]
+    assert engine.status()["compacting"] == [name]
+    with pytest.raises(EngineError, match="being compacted"):
+        engine.recording_path(name)
+    with pytest.raises(EngineError, match="being compacted"):
+        engine.delete_recording(name)
+    release.set()
+    wait_for(lambda: not engine.compacting())
+    engine.delete_recording(name)
+
+
+def test_stopping_the_engine_stops_compacting(engine, monkeypatch):
+    started = threading.Event()
+
+    def slow(directory, *args, cancelled, **kwargs):
+        started.set()
+        while not cancelled():
+            time.sleep(0.01)
+        raise compaction.Cancelled(directory.name)
+
+    monkeypatch.setattr(compaction, "compact", slow)
+    time.sleep(0.3)
+    record(engine, 0.5)
+    assert started.wait(5)
+    began = time.monotonic()
+    engine.stop()
+    assert time.monotonic() - began < 2

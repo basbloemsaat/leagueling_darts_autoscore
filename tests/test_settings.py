@@ -9,6 +9,7 @@ def test_defaults():
     assert s.scorekeeper_url == "http://localhost:12345/score/{boardnumber}"
     assert s.resolution == (1280, 720)
     assert s.cameras == ("", "", "")
+    assert s.compact_recordings is True
 
 
 def test_missing_file_gives_defaults(tmp_path):
@@ -23,6 +24,10 @@ def test_round_trip_through_toml(tmp_path):
     text = path.read_text()
     assert "board_number = 7" in text
     assert 'resolution = "640x480"' in text
+    assert "[recordings]\ncompact = true" in text
+    off = Settings(compact_recordings=False)
+    save(path, off)
+    assert load(path) == off
     assert not list(path.parent.glob("*.tmp"))
 
 
@@ -48,6 +53,8 @@ def test_device_names_are_trimmed():
         {"board_number": "3"},
         {"board_number": True},
         {"board_number": 10000},
+        {"recordings": {"compact": "yes"}},
+        {"recordings": {"compress": True}},
         {"scorekeeper": {"url": "https://league.example/score"}},
         {"scorekeeper": {"url": 5}},
         {"scorekeeper": "http://x"},

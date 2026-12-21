@@ -212,21 +212,31 @@ class ChangeDetector:
         return tuple(cameras)
 
     def _prepare(self, image: np.ndarray) -> np.ndarray:
-        height, width = image.shape[:2]
-        small_width = min(self.config.width, width)
-        small_height = max(1, round(height * small_width / width))
-        grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        small = cv2.resize(grey, (small_width, small_height), interpolation=cv2.INTER_AREA)
-        k = self.config.blur | 1
-        return cv2.GaussianBlur(small, (k, k), 0)
+        return prepare(image, self.config)
 
     def _fraction(self, a: np.ndarray, b: np.ndarray) -> tuple[float, tuple[int, int, int, int] | None]:
-        """How much of the view differs between a and b, and where."""
-        difference = cv2.absdiff(a, b)
-        _, mask = cv2.threshold(difference, self.config.pixel_threshold, 255, cv2.THRESH_BINARY)
-        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, _OPEN_KERNEL)
-        points = cv2.findNonZero(mask)
-        if points is None:
-            return 0.0, None
-        x, y, w, h = cv2.boundingRect(points)
-        return len(points) / mask.size, (x, y, w, h)
+        return difference(a, b, self.config)
+
+
+def prepare(image: np.ndarray, config: DetectorConfig) -> np.ndarray:
+    """Shrinks a BGR or grey image to ``config.width``, in grey, blurred: the
+    form in which images are compared."""
+    height, width = image.shape[:2]
+    small_width = min(config.width, width)
+    small_height = max(1, round(height * small_width / width))
+    grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    small = cv2.resize(grey, (small_width, small_height), interpolation=cv2.INTER_AREA)
+    k = config.blur | 1
+    return cv2.GaussianBlur(small, (k, k), 0)
+
+
+def difference(a: np.ndarray, b: np.ndarray, config: DetectorConfig) -> tuple[float, tuple[int, int, int, int] | None]:
+    """How much of the view differs between two prepared images, and where."""
+    diff = cv2.absdiff(a, b)
+    _, mask = cv2.threshold(diff, config.pixel_threshold, 255, cv2.THRESH_BINARY)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, _OPEN_KERNEL)
+    points = cv2.findNonZero(mask)
+    if points is None:
+        return 0.0, None
+    x, y, w, h = cv2.boundingRect(points)
+    return len(points) / mask.size, (x, y, w, h)
