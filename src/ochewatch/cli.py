@@ -14,6 +14,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from ochewatch._parsing import listen_address
 from ochewatch._version import __version__
 
 log = logging.getLogger("ochewatch")
@@ -22,13 +23,6 @@ log = logging.getLogger("ochewatch")
 def default_data_dir() -> Path:
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
     return Path(base) / "ochewatch"
-
-
-def _address(text: str) -> tuple[str, int]:
-    host, sep, port = text.rpartition(":")
-    if not sep or not port.isdigit():
-        raise argparse.ArgumentTypeError(f"expected HOST:PORT, got {text!r}")
-    return host.strip("[]") or "0.0.0.0", int(port)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -43,7 +37,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="where settings, the admin password and Recordings are kept (default: %(default)s)",
     )
     run.add_argument(
-        "--listen", type=_address, default=("0.0.0.0", 8080), metavar="HOST:PORT",
+        "--listen", type=listen_address, default=("0.0.0.0", 8080), metavar="HOST:PORT",
         help="address for the web interface (default: 0.0.0.0:8080, reachable from the venue network)",
     )
 

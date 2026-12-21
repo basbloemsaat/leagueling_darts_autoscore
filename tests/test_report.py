@@ -45,6 +45,27 @@ def test_url_without_placeholder_is_used_as_is():
 
 
 @pytest.mark.parametrize(
+    ("url", "host", "port"),
+    [
+        ("http://[::1]/score", "::1", 80),
+        ("http://[::1]:12345/score", "::1", 12345),
+        ("http://league.local/score", "league.local", 80),
+    ],
+)
+def test_connects_to_the_host_and_port_in_the_url(url, host, port, monkeypatch):
+    connected = []
+
+    def connect(address, *args, **kwargs):
+        connected.append(address)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "create_connection", connect)
+    with Reporter(ReporterConfig(7, url=url, retry_window=0.05)) as reporter:
+        reporter.report(T20, now())
+    assert connected[0] == (host, port)
+
+
+@pytest.mark.parametrize(
     "url",
     [
         "not a url",

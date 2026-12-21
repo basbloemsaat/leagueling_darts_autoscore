@@ -48,7 +48,7 @@ sudo ufw allow 8080/tcp
 
 ## First use
 
-Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's name or IP address (`hostname -I` shows the address).
+Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's IP address (`hostname -I` shows it) or its local name, such as `board3` or `board3.local`. Other domain names are refused, unless they're the computer's own full hostname, so that a website can't pose as ochewatch.
 
 1. **Choose the admin password straight away.** Until one is set, whoever opens the interface first gets to choose it.
 2. Set the **Board number**.

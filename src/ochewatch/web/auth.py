@@ -20,11 +20,20 @@ MIN_LENGTH = 8
 SESSION_TTL = 12 * 3600
 """Seconds of inactivity after which a login expires."""
 
+FAILED_LOGIN_DELAY = 1.0
+"""Seconds before the next password can be checked after a wrong one."""
+CHECK_TIMEOUT = 5.0
+"""Seconds to wait for other password checks before giving up."""
+
 _N, _R, _P = 2**14, 8, 1
 
 
 class AuthError(Exception):
     """The message is meant for a person."""
+
+
+class TooManyAttempts(AuthError):
+    """Other password checks are in the way; this password wasn't checked."""
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -50,6 +59,9 @@ class Admin:
     def __init__(self, password_file: Path) -> None:
         self.password_file = password_file
         self._lock = threading.Lock()
+        # Held while checking a password. Each check takes about 16 MB of
+        # memory, so many at once could exhaust a small computer.
+        self._checking = threading.Lock()
         self._sessions: dict[str, float] = {}  # token → expiry, time.monotonic()
 
     @property
@@ -98,11 +110,20 @@ class Admin:
             return True
 
     def _verify(self, password: str) -> bool:
+        """Checks one password at a time. A wrong one holds up the next check
+        too, so guessing in parallel is no faster."""
+        if not self._checking.acquire(timeout=CHECK_TIMEOUT):
+            raise TooManyAttempts("too many login attempts, try again in a moment")
         try:
-            stored = self.password_file.read_text()
-        except FileNotFoundError:
-            return False
-        return verify_password(password, stored)
+            try:
+                correct = verify_password(password, self.password_file.read_text())
+            except FileNotFoundError:
+                correct = False
+            if not correct:
+                time.sleep(FAILED_LOGIN_DELAY)
+            return correct
+        finally:
+            self._checking.release()
 
     def _write(self, password: str) -> None:
         self.password_file.parent.mkdir(parents=True, exist_ok=True)

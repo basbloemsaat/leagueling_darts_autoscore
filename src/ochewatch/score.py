@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from ochewatch._parsing import is_int
+
 BULL = 25
 """The Segment of the outer bull and bull."""
 
@@ -54,10 +56,6 @@ _MULTIPLIERS = {
 }
 
 
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
 @dataclass(frozen=True, slots=True)
 class Score:
     """Where a Throw landed in scoring terms.
@@ -71,7 +69,7 @@ class Score:
     bed: Bed
 
     def __post_init__(self) -> None:
-        if not _is_int(self.segment) or not (1 <= self.segment <= 20 or self.segment == BULL):
+        if not is_int(self.segment) or not (1 <= self.segment <= 20 or self.segment == BULL):
             raise ScoreError(f"segment must be 1-20 or 25, got {self.segment!r}")
         if not isinstance(self.bed, Bed):
             raise ScoreError(f"bed must be a Bed, got {self.bed!r}")
@@ -125,7 +123,7 @@ class Score:
         score = cls(data["segment"], bed)
         for field, expected in (("multiplier", score.multiplier), ("points", score.points)):
             got = data[field]
-            if not _is_int(got) or got != expected:
+            if not is_int(got) or got != expected:
                 raise ScoreError(
                     f"{field} is {got!r}, but segment {score.segment} {bed.value} gives {expected}"
                 )

@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from ochewatch._parsing import listen_address
 from ochewatch.throw import Throw
 
 _PATH = re.compile(r"^/score/(\d+)/?$")
@@ -249,13 +250,6 @@ def make_server(host: str, port: int, scorekeeper: Scorekeeper) -> ThreadingHTTP
     return _Server((host, port), scorekeeper)
 
 
-def _address(text: str) -> tuple[str, int]:
-    host, sep, port = text.rpartition(":")
-    if not sep or not port.isdigit():
-        raise argparse.ArgumentTypeError(f"expected HOST:PORT, got {text!r}")
-    return host.strip("[]") or "0.0.0.0", int(port)
-
-
 def _positive(text: str) -> int:
     value = int(text)
     if value < 1:
@@ -269,7 +263,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         description="Test Scorekeeper: receives Throws from ochewatch and prints them.",
     )
     parser.add_argument(
-        "--listen", type=_address, default=("127.0.0.1", 12345), metavar="HOST:PORT",
+        "--listen", type=listen_address, default=("127.0.0.1", 12345), metavar="HOST:PORT",
         help="address to listen on (default 127.0.0.1:12345); "
         "use 0.0.0.0:12345 to accept Throws from other machines",
     )

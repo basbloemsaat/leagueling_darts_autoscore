@@ -1,9 +1,16 @@
 import stat
+import threading
+import time
 
 import pytest
 
 from ochewatch.web import auth
 from ochewatch.web.auth import Admin, AuthError, hash_password, verify_password
+
+
+@pytest.fixture(autouse=True)
+def no_delay(monkeypatch):
+    monkeypatch.setattr(auth, "FAILED_LOGIN_DELAY", 0)
 
 
 def test_hash_and_verify():
@@ -64,3 +71,28 @@ def test_logins_expire(tmp_path, monkeypatch):
     now = auth.time.monotonic()
     monkeypatch.setattr(auth.time, "monotonic", lambda: now + auth.SESSION_TTL + 1)
     assert not admin.is_logged_in(token)
+
+
+def test_passwords_are_checked_one_at_a_time(tmp_path, monkeypatch):
+    admin = Admin(tmp_path / "pw")
+    admin.set_first_password("darts1234")
+    monkeypatch.setattr(auth, "FAILED_LOGIN_DELAY", 0.1)
+    running, most = 0, 0
+
+    def verify(password, stored):
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        time.sleep(0.02)
+        running -= 1
+        return False
+
+    monkeypatch.setattr(auth, "verify_password", verify)
+    threads = [threading.Thread(target=admin.login, args=("guess",)) for _ in range(4)]
+    start = time.monotonic()
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert most == 1
+    assert time.monotonic() - start >= 0.4  # the delays add up

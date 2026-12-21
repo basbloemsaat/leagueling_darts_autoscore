@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ochewatch.score import Score, _is_int
+from ochewatch._parsing import is_int
+from ochewatch.score import Score
 
 
 class ThrowError(ValueError):
@@ -51,9 +52,9 @@ class Throw:
     score: Score
 
     def __post_init__(self) -> None:
-        if not _is_int(self.board_number) or self.board_number < 0:
+        if not is_int(self.board_number) or self.board_number < 0:
             raise ThrowError(f"board_number must be a non-negative integer, got {self.board_number!r}")
-        if not _is_int(self.sequence) or self.sequence < 1:
+        if not is_int(self.sequence) or self.sequence < 1:
             raise ThrowError(f"sequence must be an integer >= 1, got {self.sequence!r}")
         if not isinstance(self.timestamp, datetime) or self.timestamp.tzinfo is None:
             raise ThrowError(f"timestamp must be a timezone-aware datetime, got {self.timestamp!r}")

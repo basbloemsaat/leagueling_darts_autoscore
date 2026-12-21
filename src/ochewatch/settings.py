@@ -25,6 +25,7 @@ from typing import Any
 
 import tomli_w
 
+from ochewatch._parsing import is_int
 from ochewatch.report import DEFAULT_URL, ConfigError, ReporterConfig
 
 CAMERA_SLOTS = 3
@@ -54,7 +55,7 @@ class Settings:
     """The device for each camera slot, or "" for none."""
 
     def __post_init__(self) -> None:
-        if not _is_int(self.board_number) or not 0 <= self.board_number <= 9999:
+        if not is_int(self.board_number) or not 0 <= self.board_number <= 9999:
             raise SettingsError(f"Board number must be a whole number from 0 to 9999, got {self.board_number!r}")
         try:
             ReporterConfig(self.board_number, url=self.scorekeeper_url).resolved_url()
@@ -124,10 +125,6 @@ class _Table:
     def reject_leftovers(self) -> None:
         if self.data:
             raise SettingsError(f"unknown setting in {self.name}: {', '.join(sorted(self.data))}")
-
-
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _parse_resolution(text: str) -> tuple[int, int]:

@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 import pytest
 
+from ochewatch.web import auth
 from ochewatch.web import server as web
 from ochewatch.web.auth import Admin
 
@@ -46,7 +47,7 @@ class Client:
 
 @pytest.fixture
 def client(engine, tmp_path, monkeypatch):
-    monkeypatch.setattr(web, "FAILED_LOGIN_DELAY", 0)
+    monkeypatch.setattr(auth, "FAILED_LOGIN_DELAY", 0)
     admin = Admin(tmp_path / "data" / "admin-password")
     server = web.make_server("127.0.0.1", 0, engine, admin)
     threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
@@ -127,6 +128,41 @@ def test_other_sites_cannot_make_changes(client):
     assert status == 403
     status, _ = client.json("PUT", "/api/settings", {"board_number": 9}, headers={"Origin": client.base})
     assert status == 200
+
+
+def test_other_domain_names_are_refused(client):
+    # DNS rebinding: the browser believes evil.example is this server, so Origin and Host agree.
+    headers = {"Host": "evil.example:8080", "Origin": "http://evil.example:8080"}
+    assert client.json("POST", "/api/admin/setup", {"password": "takeover123"}, headers=headers)[0] == 403
+    assert client.json("GET", "/api/status", headers=headers)[0] == 403
+    assert client.json("GET", "/api/status")[1]["admin"]["password_set"] is False
+
+
+def test_local_host_names(monkeypatch):
+    monkeypatch.setattr(web.socket, "gethostname", lambda: "Board3.venue.example")
+    for host in ("192.168.1.20:8080", "10.0.0.5", "[fe80::1]:8080", "localhost:8080", "board3", "Board3.local:8080",
+                 "board3.lan", "board3.home.arpa", "board3.local.", "board3.venue.example:8080"):
+        assert web.is_local_host(host), host
+    for host in ("evil.example", "board3.evil.example:8080", "192.168.1.20.evil.example", "local.example",
+                 "[::1", ":8080"):
+        assert not web.is_local_host(host), host
+
+
+def test_busy_login(client, monkeypatch):
+    client.admin()
+    monkeypatch.setattr(auth, "CHECK_TIMEOUT", 0.05)
+    monkeypatch.setattr(auth, "FAILED_LOGIN_DELAY", 0.5)
+    statuses = []
+
+    def guess():
+        statuses.append(Client(client.base).json("POST", "/api/admin/login", {"password": "wrong-password"})[0])
+
+    threads = [threading.Thread(target=guess) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(statuses) == [401, 429, 429, 429]
 
 
 def test_preview(client, engine):

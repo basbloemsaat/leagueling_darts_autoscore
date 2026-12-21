@@ -85,6 +85,8 @@ class Engine:
         self._settings_path = settings_path
         self._camera_factory = camera_factory
         self._lock = threading.Lock()
+        self._update_lock = threading.Lock()
+        """Held while settings are changed and cameras reopened, so that happens once at a time."""
         self._settings = settings
         self._cameras: list[Camera | None] = [None] * CAMERA_SLOTS
         self._detector = ChangeDetector(CAMERA_SLOTS, detector_config)
@@ -132,6 +134,10 @@ class Engine:
 
     def update_settings(self, settings: Settings) -> None:
         """Saves ``settings`` and puts them into effect."""
+        with self._update_lock:
+            self._update_settings(settings)
+
+    def _update_settings(self, settings: Settings) -> None:
         with self._lock:
             old = self._settings
             cameras_changed = old.resolution != settings.resolution or old.cameras != settings.cameras
@@ -151,17 +157,19 @@ class Engine:
             self._open_cameras(slots)
 
     def _open_cameras(self, slots) -> None:
-        settings = self.settings
-        replaced = []
-        for slot in slots:
-            camera = self._camera_factory(settings.cameras[slot], settings.resolution)
-            with self._lock:
-                replaced.append(self._cameras[slot])
-                self._cameras[slot] = camera
-                self._detector_reset = True
+        with self._lock:
+            settings = self._settings
+            replaced = [self._cameras[slot] for slot in slots]
+        # Close all of them before opening any: a device can only be used
+        # once, and may be moving from one slot to another.
         for camera in replaced:
             if camera is not None:
                 camera.close()
+        for slot in slots:
+            camera = self._camera_factory(settings.cameras[slot], settings.resolution)
+            with self._lock:
+                self._cameras[slot] = camera
+                self._detector_reset = True
 
     # Frames
 

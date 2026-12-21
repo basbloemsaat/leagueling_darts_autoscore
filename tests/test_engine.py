@@ -67,6 +67,20 @@ def test_settings_are_saved_and_only_changed_cameras_reopened(engine, tmp_path):
     assert engine.fake_cameras.by_device("cam-a").resolution == (640, 480)
 
 
+def test_cameras_are_closed_before_their_device_is_reopened(engine, monkeypatch):
+    make = engine._camera_factory
+
+    def exclusive(device, resolution):
+        assert all(c.closed for c in engine.fake_cameras.made if c.device == device), f"{device} is busy"
+        return make(device, resolution)
+
+    monkeypatch.setattr(engine, "_camera_factory", exclusive)
+    engine.update_settings(Settings(board_number=5, cameras=("cam-b", "cam-a", "")))  # swapped
+    engine.update_settings(Settings(board_number=5, resolution=(640, 480), cameras=("cam-b", "cam-a", "")))
+    assert [c["device"] for c in engine.status()["cameras"]] == ["cam-b", "cam-a", ""]
+    assert engine.status()["cameras_running"] == 2
+
+
 def test_recording(engine):
     time.sleep(0.3)
     name = engine.start_recording()

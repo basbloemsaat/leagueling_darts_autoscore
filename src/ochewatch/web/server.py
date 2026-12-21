@@ -20,16 +20,18 @@ password.
 
 Requests that change something must send JSON (if they have a body) and
 must not come from another site; together with a SameSite=Strict cookie that
-stops other web pages from making changes on an admin's behalf.
+stops other web pages from making changes on an admin's behalf. Requests must
+also be addressed to an IP address or a local name, so another site can't
+pose as this one by pointing its own domain name here (DNS rebinding).
 """
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
 import socket
-import time
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,14 +45,15 @@ from ochewatch.camera import list_devices
 from ochewatch.engine import Engine, EngineError, NotFound
 from ochewatch.recording import write_tar
 from ochewatch.settings import CAMERA_SLOTS, RESOLUTIONS, Settings, SettingsError, format_resolution
-from ochewatch.web.auth import SESSION_TTL, Admin, AuthError
+from ochewatch.web.auth import SESSION_TTL, Admin, AuthError, TooManyAttempts
 
 log = logging.getLogger(__name__)
 
 COOKIE = "ochewatch_session"
 MAX_BODY = 64 * 1024
 PREVIEW_WIDTH = 640
-FAILED_LOGIN_DELAY = 1.0
+LOCAL_DOMAINS = (".local", ".localhost", ".lan", ".home", ".home.arpa", ".internal")
+"""Domains that nobody can register on the internet."""
 
 
 class HTTPError(Exception):
@@ -104,6 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         self.query = parse_qs(url.query)
         self._body_read = False
         try:
+            self._check_host()
             allowed = []
             for route_method, pattern, name, admin_only in ROUTES:
                 match = pattern.fullmatch(url.path)
@@ -127,6 +131,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": str(e)}, HTTPStatus.NOT_FOUND)
         except EngineError as e:
             self._send_json({"error": str(e)}, HTTPStatus.CONFLICT)
+        except TooManyAttempts as e:
+            self._send_json({"error": str(e)}, HTTPStatus.TOO_MANY_REQUESTS)
         except (SettingsError, AuthError) as e:
             self._send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
         except (BrokenPipeError, ConnectionResetError):
@@ -134,6 +140,11 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             log.exception("%s %s failed", method, self.path)
             self._send_json({"error": "internal error, see the ochewatch log"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _check_host(self) -> None:
+        host = self.headers.get("Host")
+        if host and not is_local_host(host):
+            raise HTTPError(HTTPStatus.FORBIDDEN, "open ochewatch by the computer's IP address or its local name")
 
     def _check_same_origin(self) -> None:
         origin = self.headers.get("Origin")
@@ -181,8 +192,7 @@ class Handler(BaseHTTPRequestHandler):
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        self.wfile.write(body)
 
     def _send_json(self, data: Any, status: HTTPStatus = HTTPStatus.OK, headers: dict[str, str] | None = None) -> None:
         self._send(json.dumps(data).encode(), "application/json", status, headers)
@@ -276,7 +286,6 @@ class Handler(BaseHTTPRequestHandler):
         password = _text(self._json_body_dict(), "password")
         token = self.server.admin.login(password)
         if token is None:
-            time.sleep(FAILED_LOGIN_DELAY)
             log.warning("failed admin login from %s", self.address_string())
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "wrong password")
         self._send_json({"logged_in": True}, headers={"Set-Cookie": self._session_cookie(token)})
@@ -295,6 +304,24 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise HTTPError(HTTPStatus.BAD_REQUEST, "send a JSON object")
         return data
+
+
+def is_local_host(host: str) -> bool:
+    """Whether a Host header names this computer in a way that a website on
+    the internet can't: an IP address, a name without a domain, a name in a
+    local domain, or this computer's own full name."""
+    try:
+        name = (urlsplit(f"//{host}").hostname or "").removesuffix(".")
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    if not name:
+        return False
+    return "." not in name or name.endswith(LOCAL_DOMAINS) or name == socket.gethostname().lower()
 
 
 def _text(data: dict[str, Any], key: str) -> str:

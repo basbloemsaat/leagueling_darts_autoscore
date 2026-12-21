@@ -52,7 +52,7 @@ class ConfigError(ValueError):
 class _Target(NamedTuple):
     url: str
     host: str
-    port: int | None
+    port: int
     path: str
 
 
@@ -88,7 +88,8 @@ class ReporterConfig:
         path = parts.path or "/"
         if parts.query:
             path += "?" + parts.query
-        return _Target(raw, host, port, path)
+        # Always give a port: without one, http.client takes the end of an IPv6 address for it.
+        return _Target(raw, host, port or http.client.HTTP_PORT, path)
 
 
 @dataclass(frozen=True, slots=True)
