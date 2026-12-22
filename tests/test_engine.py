@@ -4,9 +4,12 @@ import time
 
 import pytest
 from conftest import wait_for
+from test_calibration import seen
+from test_calibrator import FakeModel
 from test_change import with_dart, with_hand
 
 from ochewatch import compaction
+from ochewatch.calibration import CalibrationError
 from ochewatch.change import ChangeKind
 from ochewatch.engine import EngineError, NotFound
 from ochewatch.recording import read_frames
@@ -223,3 +226,97 @@ def test_stopping_the_engine_stops_compacting(engine, monkeypatch):
     began = time.monotonic()
     engine.stop()
     assert time.monotonic() - began < 2
+
+
+# Calibration
+
+HALF = [(x / 2, y / 2) for x, y in seen()]  # a view of the board that fits in the fake cameras' 640x480
+
+
+@pytest.fixture
+def calibrating_engine(tmp_path):
+    from conftest import FakeCameras
+
+    from ochewatch.engine import Engine
+
+    model = FakeModel(HALF)
+    engine = Engine(Settings(board_number=5, cameras=("cam-a", "cam-b", "")), tmp_path / "data",
+                    tmp_path / "data" / "settings.toml", camera_factory=FakeCameras(), model_loader=lambda: model)
+    engine.fake_cameras = engine._camera_factory
+    engine.model = model
+    engine.start()
+    yield engine
+    engine.stop()
+
+
+def test_cameras_are_calibrated_automatically_when_they_start(calibrating_engine):
+    engine = calibrating_engine
+    wait_for(lambda: engine.calibration(0) and engine.calibration(1))
+    assert engine.calibration(2) is None
+    status = engine.status()
+    assert status["calibration"] == {"automatic": True, "model": "fake.onnx", "model_problem": None, "busy": False}
+    current = status["cameras"][0]["calibration"]["current"]
+    assert current["source"] == "automatic" and current["size"] == [640, 480] and current["device"] == "cam-a"
+    assert status["cameras"][2]["calibration"] == {"current": None, "failed": None}
+
+
+def test_cameras_are_calibrated_again_after_a_takeout(calibrating_engine):
+    engine = calibrating_engine
+    seen_changes = []
+    engine.on_change(seen_changes.append)
+    wait_for(lambda: engine.calibration(0) and engine.calibration(1))
+    time.sleep(0.3)
+    originals = {d: engine.fake_cameras.by_device(d).image for d in ("cam-a", "cam-b")}
+    show(engine, with_dart)
+    wait_for(lambda: seen_changes)
+    calls = engine.model.calls
+    first = engine.calibration(0)
+    assert engine.calibration(0) is first  # not after a Throw
+
+    show(engine, with_hand)
+    time.sleep(0.5)
+    for device, image in originals.items():
+        engine.fake_cameras.by_device(device).image = image
+    wait_for(lambda: len(seen_changes) == 2)
+    assert seen_changes[1].kind == ChangeKind.TAKEOUT
+    wait_for(lambda: engine.calibration(0) is not first and engine.calibration(1).time > first.time)
+    assert engine.model.calls == calls + 2
+
+
+def test_calibrating_on_request_and_by_hand(calibrating_engine):
+    engine = calibrating_engine
+    wait_for(lambda: engine.calibration(0))
+    calls = engine.model.calls
+    engine.calibrate_now()
+    wait_for(lambda: engine.model.calls >= calls + 2 and not engine.status()["calibration"]["busy"])
+
+    clicked = [p if i % 5 == 0 else None for i, p in enumerate(HALF)]
+    current = engine.calibrate_by_hand(1, clicked)
+    assert current.source == "manual" and engine.calibration(1) is current
+    with pytest.raises(CalibrationError):
+        engine.calibrate_by_hand(1, clicked[:10] + [None] * 10)
+    with pytest.raises(EngineError, match="no image"):
+        engine.calibrate_by_hand(2, clicked)
+    engine.forget_calibration(1)
+    assert engine.calibration(1) is None
+
+    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
+    with pytest.raises(EngineError, match="switched off"):
+        engine.calibrate_now()
+
+
+def test_a_camera_that_is_replaced_is_calibrated_afresh(calibrating_engine):
+    engine = calibrating_engine
+    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
+    engine.calibrate_by_hand(1, HALF)
+    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-c", ""), calibrate_automatically=False))
+    assert engine.calibration(1) is None
+
+
+def test_without_a_keypoint_model_calibration_is_by_hand_only(engine):
+    status = engine.status()
+    assert status["calibration"]["model_problem"] == "there's no keypoint model"
+    with pytest.raises(EngineError, match="no keypoint model"):
+        engine.calibrate_now()
+    wait_for(lambda: engine.latest_frame(0))
+    assert engine.calibrate_by_hand(0, HALF).source == "manual"

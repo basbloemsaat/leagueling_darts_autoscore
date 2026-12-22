@@ -16,7 +16,8 @@ TimeoutStopSec=30
 # Runs as a throwaway user, made up by systemd, that may use the cameras.
 DynamicUser=yes
 SupplementaryGroups=video
-# Settings, the admin password and Recordings: /var/lib/ochewatch.
+# Settings, the admin password, Calibrations, Recordings and any keypoint
+# model put there by hand: /var/lib/ochewatch.
 StateDirectory=ochewatch
 StateDirectoryMode=0750
 

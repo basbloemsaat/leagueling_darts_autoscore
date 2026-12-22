@@ -8,6 +8,9 @@ password.
     PUT    /api/settings                    change settings; omitted ones stay as they are (admin)
     GET    /api/devices                     cameras that can be assigned
     GET    /api/cameras/{slot}/preview.jpg  latest frame of camera 1-3
+    PUT    /api/cameras/{slot}/calibration  {"points": [[x, y], null, ...]}, clicked by hand (admin)
+    DELETE /api/cameras/{slot}/calibration  forget its Calibration          (admin)
+    POST   /api/calibration                 calibrate every camera automatically (admin)
     GET    /api/recordings                  every Recording, and whether it's being compacted
     POST   /api/recordings                  start a Recording         (admin)
     POST   /api/recordings/stop             stop it                   (admin)
@@ -27,6 +30,7 @@ cookie that stops other web pages from making changes on an admin's behalf.
 from __future__ import annotations
 
 import logging
+import math
 import re
 import socket
 from http import HTTPStatus
@@ -36,6 +40,7 @@ from typing import Any
 
 import cv2
 
+from ochewatch.calibration import CalibrationError, Pixel
 from ochewatch.camera import list_devices
 from ochewatch.engine import Engine, EngineError, NotFound
 from ochewatch.recording import write_tar
@@ -57,6 +62,9 @@ ROUTES: list[Route] = [
     ("PUT", re.compile(r"/api/settings"), "route_put_settings", True),
     ("GET", re.compile(r"/api/devices"), "route_get_devices", False),
     ("GET", re.compile(r"/api/cameras/(\d+)/preview\.jpg"), "route_get_preview", False),
+    ("PUT", re.compile(r"/api/cameras/(\d+)/calibration"), "route_put_calibration", True),
+    ("DELETE", re.compile(r"/api/cameras/(\d+)/calibration"), "route_delete_calibration", True),
+    ("POST", re.compile(r"/api/calibration"), "route_calibrate", True),
     ("GET", re.compile(r"/api/recordings"), "route_get_recordings", False),
     ("POST", re.compile(r"/api/recordings"), "route_start_recording", True),
     ("POST", re.compile(r"/api/recordings/stop"), "route_stop_recording", True),
@@ -81,7 +89,7 @@ class Handler(BaseHandler):
             return HTTPStatus.CONFLICT
         if isinstance(error, TooManyAttempts):
             return HTTPStatus.TOO_MANY_REQUESTS
-        if isinstance(error, (SettingsError, AuthError)):
+        if isinstance(error, (SettingsError, AuthError, CalibrationError)):
             return HTTPStatus.BAD_REQUEST
         return None
 
@@ -129,9 +137,7 @@ class Handler(BaseHandler):
         self._send_json([{"path": d.path, "name": d.name} for d in list_devices()])
 
     def route_get_preview(self, slot: str) -> None:
-        index = int(slot) - 1
-        if not 0 <= index < CAMERA_SLOTS:
-            raise HTTPError(HTTPStatus.NOT_FOUND, f"cameras are numbered 1 to {CAMERA_SLOTS}")
+        index = _slot(slot)
         frame = self.server.engine.latest_frame(index)
         if frame is None:
             raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "no image from this camera")
@@ -148,6 +154,24 @@ class Handler(BaseHandler):
         if not ok:
             raise HTTPError(HTTPStatus.INTERNAL_SERVER_ERROR, "could not encode the image")
         self._send(jpeg.tobytes(), "image/jpeg")
+
+    # Calibration
+
+    def route_put_calibration(self, slot: str) -> None:
+        index = _slot(slot)
+        points = self._json_body_dict().get("points")
+        if not isinstance(points, list):
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "points must be a list")
+        calibration = self.server.engine.calibrate_by_hand(index, [_pixel(p) for p in points])
+        self._send_json(calibration.to_json())
+
+    def route_delete_calibration(self, slot: str) -> None:
+        self.server.engine.forget_calibration(_slot(slot))
+        self._send(b"", "text/plain", HTTPStatus.NO_CONTENT)
+
+    def route_calibrate(self) -> None:
+        self.server.engine.calibrate_now()
+        self._send_json({"calibrating": True}, HTTPStatus.ACCEPTED)
 
     # Recordings
 
@@ -203,6 +227,22 @@ class Handler(BaseHandler):
         body = self._json_body_dict()
         token = self.server.admin.change_password(_text(body, "current"), _text(body, "new"))
         self._send_json({"logged_in": True}, headers={"Set-Cookie": self._session_cookie(token)})
+
+
+def _slot(slot: str) -> int:
+    index = int(slot) - 1
+    if not 0 <= index < CAMERA_SLOTS:
+        raise HTTPError(HTTPStatus.NOT_FOUND, f"cameras are numbered 1 to {CAMERA_SLOTS}")
+    return index
+
+
+def _pixel(value: Any) -> Pixel | None:
+    if value is None:
+        return None
+    if (isinstance(value, list) and len(value) == 2
+            and all(isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) for v in value)):
+        return float(value[0]), float(value[1])
+    raise HTTPError(HTTPStatus.BAD_REQUEST, f"a point must be [x, y] or null, got {value!r}")
 
 
 def _text(data: dict[str, Any], key: str) -> str:

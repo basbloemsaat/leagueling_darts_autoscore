@@ -32,9 +32,9 @@ This starts the engine and its web interface on port 8080, reachable from the ve
 
 To install ochewatch on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
 
-Settings, the admin password and Recordings are kept in `~/.local/share/ochewatch` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
+Settings, the admin password, Calibrations and Recordings are kept in `~/.local/share/ochewatch` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
 
-ochewatch doesn't score darts yet (roadmap steps 5–6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling. See [docs/recording-format.md](docs/recording-format.md).
+ochewatch doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Given a keypoint model, it calibrates its cameras automatically, and draws the board's lines over each camera's image so you can check; without one, cameras are calibrated by hand in the web interface (see [docs/model.md](docs/model.md#automatic-calibration)).
 
 ## Labeling
 
@@ -47,9 +47,21 @@ uv run ochewatch label --summary ~/ochewatch-recordings
 
 See [docs/labeling.md](docs/labeling.md) for how, and for the format of the Labels. The engine compacts each Recording when it stops, removing most of the frames in which nothing happens without disturbing Labels; `uv run ochewatch compact` does the same for Recordings that weren't (see [docs/recording-format.md](docs/recording-format.md#compacting)).
 
+## Training the keypoint model
+
+The model that finds tips and Calibration points is trained on labeled Recordings, on your own computer:
+
+```sh
+uv run ochewatch dataset ~/ochewatch-dataset ~/ochewatch-recordings --val 'board7-*'
+uv run --group train ochewatch train ~/ochewatch-dataset --out ~/ochewatch-model
+uv run ochewatch check-model ~/ochewatch-model/keypoints.onnx ~/ochewatch-recordings/board7-*
+```
+
+See [docs/model.md](docs/model.md) for what goes into the dataset, how to read the results, and how to put the model on a Board.
+
 ## Development
 
-Requires Python 3.11 or later and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.11 to 3.14 (ONNX Runtime isn't built for newer ones yet; uv uses 3.12, see `.python-version`) and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv run pytest

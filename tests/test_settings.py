@@ -10,6 +10,7 @@ def test_defaults():
     assert s.resolution == (1280, 720)
     assert s.cameras == ("", "", "")
     assert s.compact_recordings is True
+    assert s.calibrate_automatically is True
 
 
 def test_missing_file_gives_defaults(tmp_path):
@@ -85,3 +86,15 @@ def test_bad_file_names_the_file(tmp_path):
     path.write_text("board_number = -3\n")
     with pytest.raises(SettingsError, match="settings.toml"):
         load(path)
+
+
+def test_automatic_calibration_can_be_switched_off(tmp_path):
+    path = tmp_path / "settings.toml"
+    save(path, Settings(calibrate_automatically=False))
+    assert "[calibration]\nautomatic = false" in path.read_text()
+    assert load(path).calibrate_automatically is False
+    assert Settings.from_dict({"calibration": {"automatic": False}}).calibrate_automatically is False
+    with pytest.raises(SettingsError, match="automatic Calibration must be true or false"):
+        Settings.from_dict({"calibration": {"automatic": "yes"}})
+    with pytest.raises(SettingsError, match=r"unknown setting in \[calibration\]: manual"):
+        Settings.from_dict({"calibration": {"manual": True}})

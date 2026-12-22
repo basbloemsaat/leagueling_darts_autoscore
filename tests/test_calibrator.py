@@ -1,0 +1,193 @@
+import json
+import threading
+import time
+from datetime import UTC, datetime
+
+import numpy as np
+import pytest
+from conftest import wait_for
+from test_calibration import VIEW, project, seen
+
+from ochewatch import calibrator as calibrator_module
+from ochewatch.calibration import CalibrationError
+from ochewatch.calibrator import Calibrator, CameraCalibration
+from ochewatch.camera import Frame, FrameSet
+from ochewatch.keypoints import Keypoint, Keypoints, ModelError
+
+IMAGE = np.zeros((720, 1280, 3), np.uint8)
+DEVICES = ["cam-a", "cam-b", ""]
+
+
+class FakeModel:
+    """Finds the Calibration points where VIEW puts them, except those in ``missing``."""
+
+    name = "fake.onnx"
+
+    def __init__(self, points=None):
+        self.points = seen() if points is None else points
+        self.calls = 0
+        self.lock = threading.Lock()
+
+    def find(self, image):
+        with self.lock:
+            self.calls += 1
+        return Keypoints((), tuple(None if p is None else Keypoint(p[0], p[1], 0.9) for p in self.points))
+
+
+def inside():
+    """Where VIEW puts the Calibration points, moved up so they're all inside a 1280x720 image."""
+    return [(x, y - 20) for x, y in seen()]
+
+
+def frames(*images):
+    return FrameSet(datetime.now(UTC), 0.0, tuple(None if i is None else Frame(i, 0.0, 1) for i in images))
+
+
+@pytest.fixture
+def make(tmp_path):
+    made = []
+
+    def make(model=None, path=tmp_path / "calibration.json", loader=None):
+        c = Calibrator(3, path, loader or (None if model is None else lambda: model))
+        c.start()
+        made.append(c)
+        return c
+
+    yield make
+    for c in made:
+        c.stop()
+
+
+def test_calibrates_due_cameras_when_the_board_is_still(make):
+    model = FakeModel()
+    c = make(model)
+    c.offer(frames(IMAGE, IMAGE, None), DEVICES, automatic=True, still=False)
+    assert model.calls == 0  # not while something is moving
+    c.offer(frames(IMAGE, IMAGE, None), DEVICES, automatic=True, still=True)
+    wait_for(lambda: c.get(0) and c.get(1))
+    assert c.get(2) is None
+    current = c.get(0)
+    assert current.source == "automatic" and current.device == "cam-a" and current.size == (1280, 720)
+    assert sum(current.used) == 20 and current.residual < 0.01
+    assert current.calibration.to_image((0, 0)) == pytest.approx(project(VIEW, (0, 0)), abs=0.01)
+    assert c.status() == {"model": "fake.onnx", "model_problem": None, "busy": False}
+
+    c.offer(frames(IMAGE, IMAGE, None), DEVICES, automatic=True, still=True)
+    assert model.calls == 2  # done until it's needed again
+    c.need([1])
+    c.offer(frames(IMAGE, IMAGE, None), DEVICES, automatic=True, still=True)
+    wait_for(lambda: model.calls == 3)
+
+
+def test_nothing_happens_when_automatic_calibration_is_off(make):
+    model = FakeModel()
+    c = make(model)
+    c.offer(frames(IMAGE, IMAGE, None), DEVICES, automatic=False, still=True)
+    assert model.calls == 0 and not c.status()["busy"]
+
+
+def test_a_failed_calibration_keeps_the_previous_one_and_is_retried(make, monkeypatch):
+    monkeypatch.setattr(calibrator_module, "RETRY_INTERVAL", 0.5)
+    model = FakeModel()
+    c = make(model)
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    good = wait_for(lambda: c.get(0))
+
+    model.points = [p if i < 5 else None for i, p in enumerate(seen())]
+    c.need([0])
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    failed = wait_for(lambda: c.camera_status(0)["failed"])
+    assert failed["problem"] == "only 5 Calibration points found, 8 needed"
+    assert c.get(0) is good
+
+    calls = model.calls
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    assert model.calls == calls  # not straight away
+    time.sleep(0.6)
+    model.points = seen()
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    wait_for(lambda: c.get(0) is not good)
+    assert c.camera_status(0)["failed"] is None
+
+
+def test_without_a_model(make):
+    c = make()
+    assert not c.can_calibrate
+    assert c.status()["model_problem"] == "there's no keypoint model"
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    assert not c.status()["busy"]
+
+
+def test_a_model_that_cant_be_loaded(make):
+    def broken():
+        raise ModelError("keypoints.onnx can't be loaded: nonsense")
+
+    c = make(loader=broken)
+    assert c.can_calibrate  # as far as anyone knows yet
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    failed = wait_for(lambda: c.camera_status(0)["failed"])
+    assert "can't be loaded" in failed["problem"]
+    assert not c.can_calibrate
+    assert c.status()["model_problem"] == "keypoints.onnx can't be loaded: nonsense"
+
+
+def test_calibrating_by_hand(make):
+    model = FakeModel()
+    c = make(model)
+    clicked = [p if i % 5 == 0 else None for i, p in enumerate(inside())]
+    current = c.set_manual(1, clicked, "cam-b", (1280, 720))
+    assert current.source == "manual" and sum(current.used) == 4
+    assert c.get(1) is current
+    with pytest.raises(CalibrationError, match="at least 4"):
+        c.set_manual(1, clicked[:5] + [None] * 15, "cam-b", (1280, 720))
+    with pytest.raises(CalibrationError, match="in the camera's 640x480 image"):
+        c.set_manual(1, clicked, "cam-b", (640, 480))
+    c.forget(1)
+    assert c.get(1) is None
+
+
+def test_a_calibration_by_hand_is_kept_until_an_automatic_one_succeeds(make):
+    model = FakeModel()
+    c = make(model)
+    c.set_manual(0, inside(), "cam-a", (1280, 720))
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    assert model.calls == 0  # it isn't due: it was just calibrated
+    c.need([0])
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    wait_for(lambda: c.get(0).source == "automatic")
+
+
+def test_calibrations_are_kept_on_disk_for_their_camera(make, tmp_path):
+    path = tmp_path / "calibration.json"
+    c = make(FakeModel(), path)
+    c.set_manual(0, inside(), "cam-a", (1280, 720))
+    c.set_manual(1, inside(), "cam-b", (1280, 720))
+    data = json.loads(path.read_text())
+    assert data["format"] == 1 and data["cameras"][2] is None
+    assert data["cameras"][0]["source"] == "manual"
+
+    again = make(FakeModel(), path)
+    assert again.get(0).calibration.to_image((0, 0)) == pytest.approx(c.get(0).calibration.to_image((0, 0)), abs=0.01)
+    again.camera_opened(0, "cam-a")
+    again.camera_opened(1, "cam-z")  # another camera in this slot
+    assert again.get(0) is not None and again.get(1) is None
+    assert json.loads(path.read_text())["cameras"][1] is None
+
+    small = np.zeros((480, 640, 3), np.uint8)
+    again.offer(frames(small, None, None), DEVICES, automatic=False, still=True)
+    assert again.get(0) is None  # its images changed size
+
+
+def test_an_unreadable_file_means_starting_afresh(make, tmp_path):
+    path = tmp_path / "calibration.json"
+    path.write_text("{nonsense")
+    c = make(FakeModel(), path)
+    assert c.get(0) is None
+
+
+def test_camera_calibration_round_trips_through_json():
+    original = CameraCalibration.from_points("automatic", seen(), [i != 3 for i in range(20)], "cam-a", (1280, 720))
+    copy = CameraCalibration.from_json(json.loads(json.dumps(original.to_json())))
+    assert copy.used == original.used and copy.size == (1280, 720) and copy.time == original.time.replace(
+        microsecond=original.time.microsecond // 1000 * 1000)
+    assert copy.calibration.to_image((50, 50)) == pytest.approx(original.calibration.to_image((50, 50)), abs=0.01)

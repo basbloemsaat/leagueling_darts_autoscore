@@ -53,6 +53,18 @@
   #admin form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   #admin input { width: 12rem; }
   details summary { cursor: pointer; }
+  .preview svg.board { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .preview svg.board path { fill: none; stroke: rgba(80, 255, 120, .7); vector-effect: non-scaling-stroke; stroke-width: 1; }
+  .section-head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; margin-bottom: .75rem; }
+  .section-head h2 { margin: 0; font-size: 1.05rem; }
+  .camera .actions { margin-top: .25rem; }
+  .camera .actions button { padding: .15rem .6rem; font-size: .85rem; }
+  dialog { border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text);
+           width: min(1100px, 96vw); padding: 1rem; }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  dialog h2 { margin: 0 0 .5rem; font-size: 1.05rem; }
+  #calibrate-view { overflow: auto; max-height: 70vh; background: #000; margin: .5rem 0; border-radius: 4px; }
+  #calibrate-view canvas { display: block; cursor: crosshair; }
 </style>
 </head>
 <body>
@@ -64,9 +76,33 @@
 </header>
 <main>
   <section>
-    <h2>Cameras</h2>
+    <div class="section-head">
+      <h2>Cameras</h2>
+      <span class="small muted" id="calibration-state"></span>
+      <fieldset class="admin-only"><button class="secondary" id="calibrate-now" hidden>Calibrate now</button></fieldset>
+    </div>
     <div class="cameras" id="cameras"></div>
+    <p class="error" id="calibration-error"></p>
   </section>
+
+  <dialog id="calibrate-dialog">
+    <h2 id="calibrate-title"></h2>
+    <p class="small" id="calibrate-prompt"></p>
+    <div class="row small">
+      <button type="button" class="secondary" id="calibrate-zoom-out">−</button>
+      <button type="button" class="secondary" id="calibrate-zoom-in">+</button>
+      <button type="button" class="secondary" id="calibrate-remove" disabled>Remove point</button>
+      <button type="button" class="secondary" id="calibrate-restart">Start over</button>
+    </div>
+    <div id="calibrate-view"><canvas id="calibrate-canvas"></canvas></div>
+    <p class="small warn" id="calibrate-note">Automatic Calibration is on, so this is replaced as soon as an
+      automatic one succeeds, such as after the next Takeout. To keep it, switch automatic Calibration off in the settings.</p>
+    <div class="row">
+      <button type="button" id="calibrate-save" disabled>Save</button>
+      <button type="button" class="secondary" id="calibrate-cancel">Cancel</button>
+      <span class="error" id="calibrate-error"></span>
+    </div>
+  </dialog>
 
   <div class="two">
     <section>
@@ -109,6 +145,9 @@
             <label class="check"><span><input type="checkbox" name="compact"> Compact Recordings when they stop</span>
               <span class="muted small">Removes most of the frames in which nothing on the board changed, keeping
                 the ones around every change. Saves disk space and download time; what's removed is gone.</span></label>
+            <label class="check"><span><input type="checkbox" name="calibrate"> Calibrate the cameras automatically</span>
+              <span class="muted small">When a camera starts, after every Takeout, and after the lighting changes or a
+                camera moves. Switch it off to keep a Calibration made by hand.</span></label>
           </div>
           <div style="display: grid; gap: .6rem">
             <label>Camera 1 <input name="camera1" list="devices" placeholder="none"></label>
@@ -186,17 +225,24 @@ function buildCameras(count) {
     const preview = el("div", { class: "preview" }, el("span", {}, "no image"));
     const card = {
       slot, img, preview, box: el("div", { class: "box", hidden: "" }),
+      board: document.createElementNS(SVG, "svg"),
       title: el("h3", {}, `Camera ${slot}`), info: el("div", { class: "small muted" }),
-      running: false, loading: false,
+      calibration: el("div", { class: "small" }),
+      handButton: el("button", { class: "secondary", onclick: () => openCalibration(slot - 1) }, "Calibrate by hand"),
+      forgetButton: el("button", { class: "danger", onclick: () => forgetCalibration(slot - 1) }, "Forget"),
+      running: false, loading: false, drawn: null,
     };
-    preview.append(card.box);
+    card.board.setAttribute("class", "board");
+    card.board.setAttribute("preserveAspectRatio", "xMidYMid meet");
+    preview.append(card.box, card.board);
     img.addEventListener("load", () => {
       card.loading = false;
-      if (!img.isConnected) { preview.replaceChildren(img, card.box); }
+      if (!img.isConnected) { preview.replaceChildren(img, card.box, card.board); }
       setTimeout(() => refreshPreview(card), 300);
     });
     img.addEventListener("error", () => { card.loading = false; setTimeout(() => refreshPreview(card), 2000); });
-    container.append(el("div", { class: "camera" }, card.title, preview, card.info));
+    const actions = el("fieldset", { class: "admin-only actions" }, el("div", { class: "row" }, card.handButton, card.forgetButton));
+    container.append(el("div", { class: "camera" }, card.title, preview, card.info, card.calibration, actions));
     cameraCards.push(card);
   }
 }
@@ -225,8 +271,9 @@ function renderCameras() {
     card.running = camera.state === "running";
     if (card.running && !wasRunning) refreshPreview(card);
     if (!card.running && card.img.isConnected) {
-      card.preview.replaceChildren(el("span", {}, "no image"), card.box);
+      card.preview.replaceChildren(el("span", {}, "no image"), card.box, card.board);
     }
+    renderCalibration(card, camera);
     const change = recent && recent.cameras[i];
     if (change && change.box && camera.width) {
       const [x, y, w, h] = change.box;
@@ -243,6 +290,260 @@ function renderCameras() {
 
 document.addEventListener("visibilitychange", () => cameraCards.forEach(refreshPreview));
 
+// Calibration
+
+const SVG = "http://www.w3.org/2000/svg";
+const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const POINT_NAMES = SEGMENTS.map((s, i) => `${s}/${SEGMENTS[(i + 1) % 20]}`);
+const POINT_ORDER = [0, 5, 10, 15];  // a quarter turn apart: 20/1, 6/10, 3/19, 11/14
+const RINGS = [6.35, 15.9, 99, 107, 162, 170];  // mm from the centre of the bull
+const DOUBLE = 170;
+const pointPosition = (i) => [DOUBLE * Math.sin((i + 0.5) * Math.PI / 10), DOUBLE * Math.cos((i + 0.5) * Math.PI / 10)];
+
+function project(matrix, [x, y]) {
+  const u = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2];
+  const v = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2];
+  const w = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2];
+  return w > 1e-12 ? [u / w, v / w] : null;
+}
+
+// The board's rings and wires in image pixels, as lists of points.
+function boardLines(matrix) {
+  const lines = RINGS.map(r => {
+    const points = [];
+    for (let a = 0; a <= 360; a += 3) points.push([r * Math.sin(a * Math.PI / 180), r * Math.cos(a * Math.PI / 180)]);
+    return points;
+  });
+  for (let i = 0; i < 20; i++) {
+    const a = (i + 0.5) * Math.PI / 10;
+    lines.push([[15.9 * Math.sin(a), 15.9 * Math.cos(a)], [DOUBLE * Math.sin(a), DOUBLE * Math.cos(a)]]);
+  }
+  return lines.map(line => line.map(p => project(matrix, p)));
+}
+
+function svgPath(lines) {
+  return lines.map(line => {
+    let d = "", pen = false;
+    for (const p of line) {
+      if (!p) { pen = false; continue; }
+      d += `${pen ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+      pen = true;
+    }
+    return d;
+  }).join("");
+}
+
+function ago(iso) {
+  const seconds = (Date.now() - new Date(iso)) / 1000;
+  if (seconds < 90) return "just now";
+  if (seconds < 5400) return `${Math.round(seconds / 60)} minutes ago`;
+  if (seconds < 129600) return `${Math.round(seconds / 3600)} hours ago`;
+  return `on ${dateTime(iso)}`;
+}
+
+function renderCalibration(card, camera) {
+  const { current, failed } = camera.calibration;
+  const key = current ? current.time : "";
+  if (card.drawn !== key) {
+    card.drawn = key;
+    card.board.replaceChildren();
+    if (current) {
+      card.board.setAttribute("viewBox", `0 0 ${current.size[0]} ${current.size[1]}`);
+      const path = document.createElementNS(SVG, "path");
+      path.setAttribute("d", svgPath(boardLines(current.matrix)));
+      card.board.append(path);
+    }
+  }
+  const parts = [];
+  if (current) {
+    const used = current.used.filter(Boolean).length;
+    parts.push(el("span", { class: "ok" }, `Calibrated ${current.source === "manual" ? "by hand" : "automatically"} ` +
+      `${ago(current.time)}`), el("span", { class: "muted" }, `, ${used} points, ${current.residual} px off`));
+  } else if (camera.state !== "unassigned") {
+    parts.push(el("span", { class: "warn" }, "Not calibrated"));
+  }
+  if (failed && (!current || failed.time > current.time)) {
+    parts.push(el("br"), el("span", { class: "warn" }, `Automatic Calibration failed ${ago(failed.time)}: ${failed.problem}`));
+  }
+  card.calibration.replaceChildren(...parts);
+  card.handButton.disabled = !card.running;
+  card.forgetButton.hidden = !current;
+}
+
+async function calibrationAction(method, path, body) {
+  try { await api(method, path, body); $("#calibration-error").textContent = ""; }
+  catch (e) { $("#calibration-error").textContent = e.message; }
+  await refresh();
+}
+
+$("#calibrate-now").addEventListener("click", () => calibrationAction("POST", "/api/calibration"));
+
+function forgetCalibration(slot) {
+  if (confirm(`Forget the Calibration of camera ${slot + 1}?`)) calibrationAction("DELETE", `/api/cameras/${slot + 1}/calibration`);
+}
+
+// Calibrating by hand: click four points, then correct any point by clicking
+// it and then where it really is.
+
+let manual = null;  // {slot, image, points: [[x, y] | null] x 20, selected, scale}
+
+function openCalibration(slot) {
+  const camera = status.cameras[slot];
+  const current = camera.calibration.current;
+  const image = new Image();
+  manual = {
+    slot, image, selected: null, scale: null,
+    points: current && current.size[0] === camera.width && current.size[1] === camera.height
+      ? current.points.map((p, i) => current.used[i] ? p : null) : Array(20).fill(null),
+  };
+  $("#calibrate-title").textContent = `Calibrate camera ${slot + 1} by hand`;
+  $("#calibrate-error").textContent = "";
+  $("#calibrate-note").hidden = !status.calibration.automatic || !!status.calibration.model_problem;
+  image.onload = () => {
+    const view = $("#calibrate-view");
+    manual.scale = Math.min(1, (view.clientWidth || 800) / image.width);
+    drawManual();
+  };
+  image.onerror = () => { $("#calibrate-error").textContent = "no image from this camera"; };
+  image.src = `/api/cameras/${slot + 1}/preview.jpg?width=100000&t=${Date.now()}`;
+  $("#calibrate-dialog").showModal();
+  drawManual();
+}
+
+// The homography from the board (mm) to the image that best fits the placed
+// points: least squares with the last entry fixed at 1, in scaled units so
+// the numbers stay well conditioned.
+function fitManual() {
+  const pairs = manual.points.flatMap((p, i) => p ? [[pointPosition(i), p]] : []);
+  if (pairs.length < 4) return null;
+  const s = DOUBLE, t = manual.image.width || 1000;
+  const rows = [], rhs = [];
+  for (const [[X, Y], [u, v]] of pairs) {
+    const x = X / s, y = Y / s, a = u / t, b = v / t;
+    rows.push([x, y, 1, 0, 0, 0, -a * x, -a * y]); rhs.push(a);
+    rows.push([0, 0, 0, x, y, 1, -b * x, -b * y]); rhs.push(b);
+  }
+  const n = 8, m = Array.from({ length: n }, () => Array(n + 1).fill(0));
+  rows.forEach((r, k) => { for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) m[i][j] += r[i] * r[j]; m[i][n] += r[i] * rhs[k]; } });
+  for (let c = 0; c < n; c++) {
+    let pivot = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(m[r][c]) > Math.abs(m[pivot][c])) pivot = r;
+    if (Math.abs(m[pivot][c]) < 1e-12) return null;
+    [m[c], m[pivot]] = [m[pivot], m[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = m[r][c] / m[c][c];
+      for (let j = c; j <= n; j++) m[r][j] -= f * m[c][j];
+    }
+  }
+  const h = m.map((row, i) => row[n] / row[i]);
+  // Undo the scaling: image = t * H * (board / s).
+  return [[t * h[0] / s, t * h[1] / s, t * h[2]], [t * h[3] / s, t * h[4] / s, t * h[5]], [h[6] / s, h[7] / s, 1]];
+}
+
+function drawManual() {
+  const canvas = $("#calibrate-canvas"), image = manual.image;
+  const placed = manual.points.filter(Boolean).length;
+  const next = POINT_ORDER.find(i => !manual.points[i]);
+  $("#calibrate-prompt").textContent = manual.selected != null
+    ? `Click where ${POINT_NAMES[manual.selected]} really is, or another point.`
+    : placed < 4 ? `Click where the wire between ${POINT_NAMES[next].replace("/", " and ")} meets the outside of the double ring.`
+    : "Check that the green lines follow the board. To correct a point, click it, then click where it really is. " +
+      "The more points you place, the more precise the Calibration.";
+  $("#calibrate-save").disabled = placed < 4;
+  $("#calibrate-remove").disabled = manual.selected == null;
+  if (!image.complete || !image.width || !manual.scale) return;
+  const ratio = window.devicePixelRatio || 1, scale = manual.scale;
+  canvas.style.width = `${image.width * scale}px`;
+  canvas.style.height = `${image.height * scale}px`;
+  canvas.width = Math.round(image.width * scale * ratio);
+  canvas.height = Math.round(image.height * scale * ratio);
+  const g = canvas.getContext("2d");
+  const k = scale * ratio;
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const matrix = fitManual();
+  if (matrix) {
+    g.strokeStyle = "rgba(80, 255, 120, .7)";
+    g.lineWidth = ratio;
+    for (const line of boardLines(matrix)) {
+      g.beginPath();
+      let pen = false;
+      for (const p of line) {
+        if (!p) { pen = false; continue; }
+        if (pen) g.lineTo(p[0] * k, p[1] * k); else g.moveTo(p[0] * k, p[1] * k);
+        pen = true;
+      }
+      g.stroke();
+    }
+  }
+  g.font = `${11 * ratio}px system-ui`;
+  for (let i = 0; i < 20; i++) {
+    const p = manual.points[i] || (matrix && project(matrix, pointPosition(i)));
+    if (!p) continue;
+    const colour = i === manual.selected ? "#3dd6ff" : manual.points[i] ? "#ffd33d" : "#ffffff";
+    const r = (i === manual.selected ? 7 : 5) * ratio;
+    g.setLineDash(manual.points[i] ? [] : [2 * ratio, 2 * ratio]);
+    g.strokeStyle = "#000"; g.lineWidth = 3 * ratio;
+    g.beginPath(); g.arc(p[0] * k, p[1] * k, r, 0, 2 * Math.PI); g.stroke();
+    g.strokeStyle = colour; g.lineWidth = 1.5 * ratio;
+    g.beginPath(); g.arc(p[0] * k, p[1] * k, r, 0, 2 * Math.PI); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = colour;
+    g.fillText(POINT_NAMES[i], p[0] * k + r + 2 * ratio, p[1] * k - r);
+  }
+}
+
+$("#calibrate-canvas").addEventListener("click", (e) => {
+  if (!manual || !manual.scale) return;
+  const p = [Math.round(e.offsetX / manual.scale * 10) / 10, Math.round(e.offsetY / manual.scale * 10) / 10];
+  const matrix = fitManual();
+  let near = null, best = 10 / manual.scale;
+  for (let i = 0; i < 20; i++) {
+    const q = manual.points[i] || (matrix && project(matrix, pointPosition(i)));
+    if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) < best) { near = i; best = Math.hypot(q[0] - p[0], q[1] - p[1]); }
+  }
+  if (near != null && near !== manual.selected) {
+    manual.selected = near;
+  } else if (manual.selected != null) {
+    manual.points[manual.selected] = p;
+    manual.selected = null;
+  } else {
+    const next = POINT_ORDER.find(i => !manual.points[i]) ?? manual.points.findIndex(q => !q);
+    if (next >= 0) manual.points[next] = p;
+  }
+  drawManual();
+});
+
+function zoomManual(factor) {
+  if (!manual || !manual.scale) return;
+  const view = $("#calibrate-view");
+  const cx = (view.scrollLeft + view.clientWidth / 2) / manual.scale, cy = (view.scrollTop + view.clientHeight / 2) / manual.scale;
+  manual.scale = Math.max(0.1, Math.min(manual.scale * factor, 8));
+  drawManual();
+  view.scrollLeft = cx * manual.scale - view.clientWidth / 2;
+  view.scrollTop = cy * manual.scale - view.clientHeight / 2;
+}
+
+$("#calibrate-zoom-in").addEventListener("click", () => zoomManual(1.5));
+$("#calibrate-zoom-out").addEventListener("click", () => zoomManual(1 / 1.5));
+$("#calibrate-remove").addEventListener("click", () => {
+  manual.points[manual.selected] = null;
+  manual.selected = null;
+  drawManual();
+});
+$("#calibrate-restart").addEventListener("click", () => { manual.points = Array(20).fill(null); manual.selected = null; drawManual(); });
+$("#calibrate-cancel").addEventListener("click", () => $("#calibrate-dialog").close());
+$("#calibrate-dialog").addEventListener("close", () => { manual = null; });
+$("#calibrate-save").addEventListener("click", async () => {
+  try {
+    await api("PUT", `/api/cameras/${manual.slot + 1}/calibration`, { points: manual.points });
+    $("#calibrate-dialog").close();
+    await refresh();
+  } catch (e) {
+    $("#calibrate-error").textContent = e.message;
+  }
+});
+
 // Status
 
 function render() {
@@ -253,6 +554,11 @@ function render() {
   health.textContent = assigned ? `${running} of ${assigned} cameras running` : "no cameras assigned";
   health.className = `pill ${running && running === assigned ? "ok" : running ? "warn" : "bad"}`;
   renderCameras();
+  const cal = status.calibration;
+  $("#calibration-state").textContent = !cal.automatic ? "Automatic Calibration is switched off."
+    : cal.model_problem ? `Can't calibrate automatically: ${cal.model_problem}. Calibrate by hand.`
+    : cal.busy ? "Calibrating…" : "";
+  $("#calibrate-now").hidden = !cal.automatic || !!cal.model_problem;
 
   const fps = status.detector.processing_fps;
   $("#detector").textContent = `The board is ${status.detector.state}` +
@@ -390,6 +696,7 @@ async function loadSettings(force = false) {
   form.resolution.replaceChildren(...settings.choices.resolutions.map(r => el("option", { value: r }, r.replace("x", " × "))));
   form.resolution.value = settings.cameras.resolution;
   form.compact.checked = settings.recordings.compact;
+  form.calibrate.checked = settings.calibration.automatic;
   settings.cameras.devices.forEach((device, i) => { form[`camera${i + 1}`].value = device; });
   settingsDirty = false;
 }
@@ -405,6 +712,7 @@ $("#settings").addEventListener("submit", async (event) => {
       scorekeeper: { url: form.url.value },
       cameras: { resolution: form.resolution.value, devices: [1, 2, 3].map(i => form[`camera${i}`].value) },
       recordings: { compact: form.compact.checked },
+      calibration: { automatic: form.calibrate.checked },
     });
     settingsDirty = false;
     message.className = "small ok";

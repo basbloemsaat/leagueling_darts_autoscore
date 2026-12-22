@@ -1,10 +1,10 @@
-"""The engine for one Board: cameras, change detection and Recording.
+"""The engine for one Board: cameras, change detection, Calibration and Recording.
 
 A processing thread takes a FrameSet from the cameras ``PROCESSING_FPS``
-times a second, runs change detection on it and offers it to the current
-Recording. Settings can be changed while it runs; cameras are only reopened
-if their own settings changed. When a Recording stops, it's compacted in the
-background, unless that's switched off in the settings.
+times a second, runs change detection on it and offers it to the Calibrator
+and the current Recording. Settings can be changed while it runs; cameras are
+only reopened if their own settings changed. When a Recording stops, it's
+compacted in the background, unless that's switched off in the settings.
 """
 
 from __future__ import annotations
@@ -21,9 +21,12 @@ from pathlib import Path
 from typing import Any
 
 from ochewatch._version import __version__
+from ochewatch.calibration import Pixel
+from ochewatch.calibrator import Calibrator, CameraCalibration, ModelLoader
 from ochewatch.camera import Camera, CameraState, Frame, FrameSet, open_camera
-from ochewatch.change import Change, ChangeDetector, DetectorConfig
+from ochewatch.change import Change, ChangeDetector, ChangeKind, DetectorConfig, DetectorState
 from ochewatch.compaction import Compactor
+from ochewatch.keypoints import find_model, load_model
 from ochewatch.recording import (
     Recorder,
     RecordingError,
@@ -81,7 +84,12 @@ class Engine:
         settings_path: Path | None = None,
         camera_factory: CameraFactory = open_camera,
         detector_config: DetectorConfig | None = None,
+        model_path: Path | None = None,
+        model_loader: ModelLoader | None = None,
     ) -> None:
+        """``model_path`` is the keypoint model to use, instead of looking for
+        one (see ``ochewatch.keypoints.find_model``); ``model_loader`` loads
+        one, for tests."""
         self.data_dir = data_dir
         self.recordings_dir = data_dir / "recordings"
         self._settings_path = settings_path
@@ -103,10 +111,17 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._compactor: Compactor | None = None
+        if model_loader is None:
+            found = find_model(data_dir, model_path)
+            if found is not None:
+                def model_loader():
+                    return load_model(found)
+        self._calibrator = Calibrator(CAMERA_SLOTS, data_dir / "calibration.json", model_loader)
 
     # Lifecycle
 
     def start(self) -> None:
+        self._calibrator.start()
         self._open_cameras(range(CAMERA_SLOTS))
         self._compactor = Compactor(self.recordings_dir, config=self._detector.config)
         self._thread = threading.Thread(target=self._run, name="engine", daemon=True)
@@ -118,6 +133,7 @@ class Engine:
             self._thread.join()
         if self._compactor is not None:
             self._compactor.stop()
+        self._calibrator.stop()
         with self._lock:
             recorder, self._recorder = self._recorder, None
             cameras, self._cameras = self._cameras, [None] * CAMERA_SLOTS
@@ -176,6 +192,8 @@ class Engine:
             with self._lock:
                 self._cameras[slot] = camera
                 self._detector_reset = True
+            if camera is not None:
+                self._calibrator.camera_opened(slot, settings.cameras[slot])
 
     # Frames
 
@@ -216,7 +234,14 @@ class Engine:
                 self._detector.reset()
                 self._detector_reset = False
             recorder = self._recorder
+            settings = self._settings
         change = self._detector.feed(frames)
+        if change is not None and change.kind in (ChangeKind.TAKEOUT, ChangeKind.SCENE):
+            # The board is empty after a Takeout, so no dart hides a Calibration
+            # point; after a change of scene, a camera may have moved.
+            self._calibrator.need(range(CAMERA_SLOTS))
+        self._calibrator.offer(frames, settings.cameras, settings.calibrate_automatically,
+                               still=self._detector.state == DetectorState.STILL)
         if recorder is not None:
             if recorder.status().stopped:
                 self._finish_recording(recorder)
@@ -235,6 +260,33 @@ class Engine:
                     listener(change)
                 except Exception:
                     log.exception("change listener failed")
+
+    # Calibration
+
+    def calibration(self, slot: int) -> CameraCalibration | None:
+        """The Calibration camera ``slot`` (0-based) uses now, if it has one."""
+        return self._calibrator.get(slot)
+
+    def calibrate_now(self) -> None:
+        """Calibrates every camera automatically, at the next moment the board is still."""
+        if not self.settings.calibrate_automatically:
+            raise EngineError("automatic Calibration is switched off in the settings")
+        if not self._calibrator.can_calibrate:
+            problem = self._calibrator.status()["model_problem"]
+            raise EngineError(f"can't calibrate automatically: {problem}")
+        self._calibrator.need(range(CAMERA_SLOTS))
+
+    def calibrate_by_hand(self, slot: int, points: list[Pixel | None]) -> CameraCalibration:
+        """Calibrates camera ``slot`` (0-based) from Calibration points a person
+        clicked in its latest image. Raises CalibrationError if they don't make a Calibration."""
+        frame = self.latest_frame(slot)
+        if frame is None:
+            raise EngineError(f"camera {slot + 1} has no image to calibrate")
+        height, width = frame.image.shape[:2]
+        return self._calibrator.set_manual(slot, points, self.settings.cameras[slot], (width, height))
+
+    def forget_calibration(self, slot: int) -> None:
+        self._calibrator.forget(slot)
 
     # Recordings
 
@@ -342,6 +394,7 @@ class Engine:
                     state=s.state.value, width=s.width, height=s.height,
                     fps=None if s.fps is None else round(s.fps, 1), error=s.error,
                 )
+            entry["calibration"] = self._calibrator.camera_status(slot)
             camera_status.append(entry)
         recording = None
         if recorder is not None:
@@ -362,6 +415,7 @@ class Engine:
                 "state": self._detector.state.value,
                 "processing_fps": None if fps is None else round(fps, 1),
             },
+            "calibration": {"automatic": settings.calibrate_automatically, **self._calibrator.status()},
             "changes": [c.to_json() for c in changes],
             "recording": recording,
             "compacting": self.compacting(),

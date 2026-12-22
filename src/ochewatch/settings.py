@@ -14,6 +14,9 @@ See ADR 0009. The file looks like this::
     [recordings]
     compact = true
 
+    [calibration]
+    automatic = true
+
 The same structure, as JSON, is what the web interface reads and writes.
 """
 
@@ -58,6 +61,9 @@ class Settings:
     """The device for each camera slot, or "" for none."""
     compact_recordings: bool = True
     """Compact each Recording when it stops (see ``ochewatch.compaction``)."""
+    calibrate_automatically: bool = True
+    """Calibrate the cameras with the keypoint model (see ``ochewatch.calibrator``);
+    if not, only by hand."""
 
     def __post_init__(self) -> None:
         if not is_int(self.board_number) or not 0 <= self.board_number <= 9999:
@@ -77,6 +83,9 @@ class Settings:
             raise SettingsError("each camera device can only be used in one slot")
         if not isinstance(self.compact_recordings, bool):
             raise SettingsError(f"compacting Recordings must be true or false, got {self.compact_recordings!r}")
+        if not isinstance(self.calibrate_automatically, bool):
+            raise SettingsError(
+                f"automatic Calibration must be true or false, got {self.calibrate_automatically!r}")
         object.__setattr__(self, "resolution", tuple(self.resolution))
         object.__setattr__(self, "cameras", cameras)
 
@@ -89,6 +98,7 @@ class Settings:
                 "devices": list(self.cameras),
             },
             "recordings": {"compact": self.compact_recordings},
+            "calibration": {"automatic": self.calibrate_automatically},
         }
 
     @classmethod
@@ -100,12 +110,14 @@ class Settings:
         scorekeeper = _Table(root.pop("scorekeeper", {}), "[scorekeeper]")
         cameras = _Table(root.pop("cameras", {}), "[cameras]")
         recordings = _Table(root.pop("recordings", {}), "[recordings]")
+        calibration = _Table(root.pop("calibration", {}), "[calibration]")
         board_number = root.pop("board_number", defaults.board_number)
         url = scorekeeper.pop("url", defaults.scorekeeper_url)
         resolution = cameras.pop("resolution", format_resolution(defaults.resolution))
         devices = cameras.pop("devices", list(defaults.cameras))
         compact = recordings.pop("compact", defaults.compact_recordings)
-        for table in (root, scorekeeper, cameras, recordings):
+        automatic = calibration.pop("automatic", defaults.calibrate_automatically)
+        for table in (root, scorekeeper, cameras, recordings, calibration):
             table.reject_leftovers()
 
         if not isinstance(url, str):
@@ -120,6 +132,7 @@ class Settings:
             resolution=_parse_resolution(resolution),
             cameras=tuple(devices),
             compact_recordings=compact,
+            calibrate_automatically=automatic,
         )
 
 

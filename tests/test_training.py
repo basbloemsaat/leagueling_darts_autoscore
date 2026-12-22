@@ -1,0 +1,62 @@
+import math
+
+import numpy as np
+import pytest
+from test_calibration import VIEW, seen
+from test_dataset import POINTS, make
+
+from ochewatch.calibration import Calibration
+from ochewatch.keypoints import Keypoint, Keypoints
+from ochewatch.training import CheckResult, calibration_error, check
+
+
+class ShiftedModel:
+    """Finds the Calibration points ``shift`` pixels to the right of where
+    they're labeled, and a tip at (102, 100) and at (900, 600)."""
+
+    name = "shifted"
+
+    def __init__(self, shift=0.0):
+        self.shift = shift
+
+    def find(self, image):
+        points = tuple(Keypoint(x + self.shift, y, 0.9) for x, y in POINTS)
+        return Keypoints((Keypoint(102, 100, 0.8), Keypoint(900, 600, 0.7)), points)
+
+
+def test_calibration_error_is_in_mm_on_the_board():
+    labeled = Calibration(VIEW)
+    assert calibration_error(labeled, labeled) == pytest.approx(0, abs=1e-6)
+    moved = Calibration.from_points([(x + 3, y) for x, y in seen()])
+    error = calibration_error(labeled, moved)
+    assert 1 < error < 5  # 3 pixels is a few mm in this view
+
+
+def test_check_measures_tips_and_calibration_against_the_labels(tmp_path):
+    recording = make(tmp_path)
+    result = check(ShiftedModel(), recording)
+    # Images at frames 2, 4, 8 and 11 of camera 1, with 0, 1, 2 and 0 tips.
+    assert result.images == 4 and result.tips == 3
+    assert result.tip_errors == [2.0, 2.0]  # (102, 100) is 2 px from the tip at (100, 100); none at (200, 200)
+    assert result.extra_tips == 4 + 2  # (900, 600) in every image, and (102, 100) where no dart is: frames 2, 11
+    assert result.calibrations == 4 and len(result.calibration_errors) == 4
+    assert max(result.calibration_errors) < 0.01
+    assert len(result.seconds) == 4
+
+    shifted = check(ShiftedModel(shift=4), recording, include=lambda frame: frame > 2)
+    assert shifted.images == 3 and min(shifted.calibration_errors) > 1
+
+
+def test_check_result_lines():
+    result = CheckResult(images=10, tips=4, tip_errors=[1.0, 2.0, 3.0], extra_tips=1, calibrations=10,
+                         calibration_errors=[0.5] * 9, seconds=[0.05] * 10)
+    result.failures["only 3 Calibration points found, 8 needed"] += 1
+    total = CheckResult()
+    total.add(result)
+    assert total.lines() == [
+        "10 images, 50 ms each on this computer",
+        "tips: found 3 of 4 (75.0%), off by 2.0 px (median), 3.0 px (95%); 1 found that aren't there",
+        "automatic Calibration: 9 of 10 (90.0%), off by up to 0.5 mm (median), 0.5 mm (95%)",
+        "  failed 1x: only 3 Calibration points found, 8 needed",
+    ]
+    assert math.isfinite(np.median(total.tip_errors))

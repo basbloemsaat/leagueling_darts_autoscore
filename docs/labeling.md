@@ -1,6 +1,6 @@
 # Labeling
 
-**Labels** say what really happened in a **Recording**: where each **Throw**'s tip is in every camera's image, and its true **Score**. They are what the tip and **Calibration point** model is trained on (roadmap step 5), and what the engine's accuracy is measured against (step 7). Labeling is done on your own computer, not on the Board's (see [ADR 0010](adr/0010-label-off-the-box.md)).
+**Labels** say what really happened in a **Recording**: where each **Throw**'s tip is in every camera's image, and its true **Score**. They are what the tip and **Calibration point** model is trained on (roadmap step 5, see [model.md](model.md)), and what the engine's accuracy is measured against (step 7). Labeling is done on your own computer, not on the Board's (see [ADR 0010](adr/0010-label-off-the-box.md)).
 
 ## Starting
 
@@ -50,6 +50,8 @@ The Score is the truth the engine is measured against, so look at the tip rather
 | `25` | outer bull |
 | `b` | bull |
 | `x20` | Outside, beyond the double ring in the wedge of 20 |
+
+For training, a camera's image is only used once every dart in the board is labeled in it, counting from the last Takeout, so label every change from a Takeout onwards (see [model.md](model.md#what-goes-into-a-dataset)).
 
 When you have been through the whole Recording, including any Throws the engine missed, tick **every Throw in this Recording is labeled**. Only Recordings marked like that can be used to measure how many Throws the engine misses.
 

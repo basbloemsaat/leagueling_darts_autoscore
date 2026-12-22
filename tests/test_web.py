@@ -228,3 +228,35 @@ def test_unknown_paths_and_methods(client):
     status, data = client.json("POST", "/api/status")
     assert status == 405
     assert data["error"] == "use GET"
+
+
+def test_calibration(client, engine):
+    from test_engine import HALF
+
+    points = [list(p) if i % 5 == 0 else None for i, p in enumerate(HALF)]
+    status, data = client.json("PUT", "/api/cameras/1/calibration", {"points": points})
+    assert status == 401
+    client.admin()
+    wait_for(lambda: engine.latest_frame(0))
+    status, data = client.json("PUT", "/api/cameras/1/calibration", {"points": points})
+    assert status == 200
+    assert data["source"] == "manual" and data["size"] == [640, 480] and len(data["matrix"]) == 3
+    status, data = client.json("GET", "/api/status")
+    assert data["cameras"][0]["calibration"]["current"]["source"] == "manual"
+    assert data["calibration"]["model_problem"] == "there's no keypoint model"
+
+    status, data = client.json("PUT", "/api/cameras/1/calibration", {"points": points[:10] + [None] * 10})
+    assert status == 400 and "at least 4" in data["error"]
+    status, data = client.json("PUT", "/api/cameras/1/calibration", {"points": [[1, "x"]] + [None] * 19})
+    assert status == 400 and "a point must be" in data["error"]
+    status, data = client.json("PUT", "/api/cameras/3/calibration", {"points": points})
+    assert status == 409 and "no image" in data["error"]
+    status, data = client.json("PUT", "/api/cameras/4/calibration", {"points": points})
+    assert status == 404
+
+    status, _ = client.json("DELETE", "/api/cameras/1/calibration")
+    assert status == 204
+    assert engine.calibration(0) is None
+
+    status, data = client.json("POST", "/api/calibration")
+    assert status == 409 and "no keypoint model" in data["error"]

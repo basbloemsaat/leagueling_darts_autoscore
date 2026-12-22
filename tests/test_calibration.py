@@ -104,3 +104,36 @@ def test_scores_darts_on_the_synthetic_board():
             position = calibration.to_board(*to_pixel((x, y)))
             assert position == pytest.approx((x, y), abs=1e-3)
             assert score_at(*position) == score_at(x, y)
+
+
+def test_fit_leaves_out_points_that_dont_agree():
+    from ochewatch.calibration import fit
+
+    points = seen()
+    points[3] = (points[3][0] + 40, points[3][1])  # misplaced
+    points[7] = points[8]  # mistaken for its neighbour
+    points[12] = None  # not found
+    result = fit(points, tolerance=5, min_points=8)
+    assert result.count == 17
+    assert not result.used[3] and not result.used[7] and not result.used[12]
+    assert result.residual < 1e-3
+    assert result.calibration.to_image((0, 0)) == pytest.approx(project(VIEW, (0, 0)), abs=1e-3)
+
+
+def test_fit_needs_enough_points_that_agree():
+    from ochewatch.calibration import fit
+
+    points = seen()
+    with pytest.raises(CalibrationError, match="only 6 Calibration points found, 8 needed"):
+        fit([p if i < 6 else None for i, p in enumerate(points)], tolerance=5, min_points=8)
+    scattered = [(p[0] + 30 * (i % 3), p[1] - 25 * (i % 4)) for i, p in enumerate(points)]
+    with pytest.raises(CalibrationError):
+        fit(scattered, tolerance=2, min_points=12)
+
+
+def test_fit_refuses_a_mirrored_board():
+    from ochewatch.calibration import fit
+
+    mirrored = [(1280 - x, y) for x, y in seen()]
+    with pytest.raises(CalibrationError, match="mirrored"):
+        fit(mirrored, tolerance=5, min_points=8)

@@ -536,7 +536,7 @@ class RecordingLabels:
         labeled = {c.key for c in labels.changes}
         done = unfinished = 0
         for change in labels.changes:
-            present = self._present(change.after)
+            present = self.present(change.after)
             for throw in change.throws:
                 if throw.is_done(present):
                     done += 1
@@ -584,7 +584,7 @@ class RecordingLabels:
 
     def _derive(self, change: ChangeLabel) -> dict[str, Any]:
         data = change.to_json()
-        present = self._present(change.after)
+        present = self.present(change.after)
         throws = []
         for throw, throw_data in zip(change.throws, data.get("throws", []), strict=True):
             positions = []
@@ -638,7 +638,7 @@ class RecordingLabels:
             raise LabelError(f"there's no frame {number!r} in this Recording")
         return info
 
-    def _present(self, frame: int) -> tuple[bool, ...]:
+    def present(self, frame: int) -> tuple[bool, ...]:
         """Which cameras have an image at ``frame``. Labels edited by hand may
         name a frame that doesn't exist; that's treated as every camera."""
         info = self._frames.get(frame)

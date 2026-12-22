@@ -108,6 +108,49 @@ class Calibration:
         return [[float(v) for v in row] for row in self.matrix]
 
 
+@dataclass(frozen=True, slots=True)
+class Fit:
+    """A Calibration fitted to Calibration points that may include wrong ones."""
+
+    calibration: Calibration
+    used: tuple[bool, ...]
+    """Per Calibration point: whether it was found and agrees with the others."""
+    residual: float
+    """Root mean square distance, in pixels, of the points used from where the Calibration puts them."""
+
+    @property
+    def count(self) -> int:
+        return sum(self.used)
+
+
+def fit(points: Sequence[Pixel | None], tolerance: float, min_points: int) -> Fit:
+    """Fits a Calibration to Calibration points found automatically, some of
+    which may be wrong: misplaced, or mistaken for a neighbour. Points more
+    than ``tolerance`` pixels from where the others put them are left out,
+    and at least ``min_points`` must agree."""
+    if len(points) != len(CALIBRATION_POINTS):
+        raise CalibrationError(f"expected {len(CALIBRATION_POINTS)} Calibration points, got {len(points)}")
+    needed = max(min_points, MIN_POINTS)
+    found = [i for i, p in enumerate(points) if p is not None]
+    if len(found) < needed:
+        raise CalibrationError(f"only {len(found)} Calibration points found, {needed} needed")
+    board = np.array([CALIBRATION_POINTS[i] for i in found], np.float64)
+    image = np.array([points[i] for i in found], np.float64)
+    matrix, mask = cv2.findHomography(board, image, cv2.RANSAC, tolerance, maxIters=2000, confidence=0.999)
+    if matrix is None or mask is None:
+        raise CalibrationError("the Calibration points found don't fit a view of the board")
+    agreeing = [i for i, keep in zip(found, mask.ravel(), strict=True) if keep]
+    if len(agreeing) < needed:
+        raise CalibrationError(
+            f"only {len(agreeing)} of the {len(found)} Calibration points found agree, {needed} needed")
+    calibration = Calibration.from_points([points[i] if i in agreeing else None for i in range(len(points))])
+    errors = [calibration.residuals(points)[i] for i in agreeing]
+    if any(e is None or e > tolerance for e in errors):
+        raise CalibrationError("the Calibration points found don't fit a view of the board")
+    residual = math.sqrt(sum(e * e for e in errors) / len(errors))  # type: ignore[operator]
+    return Fit(calibration, tuple(i in agreeing for i in range(len(points))), residual)
+
+
 def _apply(matrix: np.ndarray, point: tuple[float, float]) -> tuple[float, float] | None:
     x, y = point
     u, v, w = matrix @ np.array([x, y, 1.0])
