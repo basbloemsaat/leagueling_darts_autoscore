@@ -223,3 +223,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Model weights: pretrained ones that Ultralytics downloads for training, and checkpoints
+*.pt

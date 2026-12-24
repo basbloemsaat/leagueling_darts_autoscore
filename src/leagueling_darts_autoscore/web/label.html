@@ -42,7 +42,7 @@
   button:disabled { opacity: .45; cursor: default; }
   kbd { font: .8rem ui-monospace, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 .25rem; }
   #score { width: 7rem; font: 1.05rem ui-monospace, monospace; }
-  .cameras { display: grid; gap: .6rem; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+  .cameras { display: grid; gap: .6rem; grid-template-columns: repeat(var(--slots, 3), minmax(0, 1fr)); }
   .camera { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .4rem; display: grid; gap: .3rem; }
   .camera .head { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: center; min-height: 1.9rem; }
   .camera canvas { width: 100%; aspect-ratio: 16 / 10; background: #000; border-radius: 3px; display: block;
@@ -75,13 +75,13 @@
       <table class="small">
         <tr><td><b>Click</b></td><td>put the tip of the selected dart there (drag to pan, scroll to zoom)</td></tr>
         <tr><td><b>Right-click</b></td><td>the tip can't be seen in this camera</td></tr>
-        <tr><td><kbd>Enter</kbd></td><td>take the Score as typed, or as suggested, and go to the next change still to do</td></tr>
+        <tr><td><kbd>Enter</kbd> or Confirm</td><td>take the Score as typed, or as suggested, and go to the next change still to do</td></tr>
         <tr><td>Score</td><td><kbd>t20</kbd> treble, <kbd>d20</kbd> double, <kbd>o20</kbd> outer single, <kbd>i20</kbd> inner single,
           <kbd>25</kbd> outer bull, <kbd>b</kbd> bull, <kbd>x20</kbd> outside (beyond the double ring, in the wedge of 20)</td></tr>
         <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>previous / next change</td></tr>
         <tr><td><kbd>n</kbd> <kbd>k</kbd> <kbd>s</kbd></td><td>this change was nothing / a Takeout / a change of lighting or camera position (when not typing a Score)</td></tr>
         <tr><td><kbd>Space</kbd></td><td>hold to see the frame from before the change</td></tr>
-        <tr><td><kbd>v</kbd> <kbd>c</kbd> <kbd>f</kbd></td><td>difference or plain image / board lines on or off / zoom back to the change</td></tr>
+        <tr><td><kbd>v</kbd> <kbd>c</kbd> <kbd>f</kbd></td><td>top row difference or plain image / board lines on or off / zoom back to the change</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>leave the Score field, so the keys above work</td></tr>
       </table>
       <p class="small muted">The suggested Score comes from the tips you clicked and each camera's Calibration. Check it against
@@ -118,14 +118,19 @@
       <button id="add-dart" title="Two darts landed in this one change">+ dart</button>
       <button id="remove-dart" class="danger">Remove dart</button>
       <label class="small">Score <input id="score" autocomplete="off" spellcheck="false"></label>
+      <button id="confirm" class="primary" title="Enter">Confirm</button>
       <span id="suggestion" class="small"></span>
     </div>
 
     <div class="bar small">
-      <span class="muted">Show</span>
-      <button data-view="difference" title="v">Difference</button>
-      <button data-view="after" title="v">After</button>
-      <button data-view="before" title="Space">Before</button>
+      <span class="muted">Top row</span>
+      <button data-row="0" data-view="difference" title="v">Difference</button>
+      <button data-row="0" data-view="after" title="v">After</button>
+      <button data-row="0" data-view="before" title="Space">Before</button>
+      <span class="muted">Bottom row</span>
+      <button data-row="1" data-view="difference">Difference</button>
+      <button data-row="1" data-view="after">After</button>
+      <button data-row="1" data-view="before" title="Space">Before</button>
       <button id="overlay" title="c">Board lines</button>
       <button id="fit" title="f">Zoom to change</button>
       <button id="whole">Whole image</button>
@@ -168,7 +173,7 @@ let state = null;          // the Labels, as the server last sent them
 let current = 0;           // index into state.items; -1 while adding a missed change
 let draft = null;          // the selected change as labeled now: {before, after, kind, throws}
 let active = 0;            // which dart of the draft is selected
-let view = "difference";
+const views = ["difference", "after"];  // what each row of cameras shows
 let peek = false;          // Space held: show the frame from before
 let overlay = true;
 let calibrating = null;    // {frame, and per camera: points [[x, y] | null] x 20, proposed (the same), removed (a Set)}
@@ -462,7 +467,7 @@ function render() {
     (item && item.detected ? `, the engine saw a ${KINDS[item.detected.kind].toLowerCase()}` : item ? ", added by hand" : "") : "";
   for (const b of $$("[data-kind]")) b.classList.toggle("on", !!draft && draft.kind === b.dataset.kind);
   $("#clear-label").disabled = !draft || draft.kind === null;
-  for (const b of $$("[data-view]")) b.classList.toggle("on", (peek ? "before" : view) === b.dataset.view);
+  for (const b of $$("[data-view]")) b.classList.toggle("on", shownView(Number(b.dataset.row)) === b.dataset.view);
   $("#overlay").classList.toggle("on", overlay);
 
   const throwing = draft && draft.kind === "throw";
@@ -509,39 +514,52 @@ function buildCameras() {
   cameras.length = 0;
   const container = $("#cameras");
   container.replaceChildren();
-  for (let slot = 0; slot < rec.slots; slot++) {
-    const canvas = el("canvas");
-    const camera = { slot, canvas, head: el("div", { class: "head" }), image: null, src: null,
-                     zoom: null, hover: null };
-    container.append(el("div", { class: "camera" }, camera.head, canvas));
-    attachPointer(camera);
-    cameras.push(camera);
-  }
+  container.style.setProperty("--slots", rec.slots);
+  const zooms = Array(rec.slots).fill(null);
+  views.forEach((_, row) => {
+    for (let slot = 0; slot < rec.slots; slot++) {
+      const canvas = el("canvas");
+      const camera = { row, slot, canvas, head: el("div", { class: "head" }), image: null, src: null, hover: null,
+                       get zoom() { return zooms[slot]; }, set zoom(z) { zooms[slot] = z; } };
+      camera.box = el("div", { class: "camera" }, camera.head, canvas);
+      container.append(camera.box);
+      attachPointer(camera);
+      cameras.push(camera);
+    }
+  });
   new ResizeObserver(() => cameras.forEach(drawCamera)).observe(container);
 }
 
-function shownFrame() {
+const shownView = (row) => peek ? "before" : views[row];
+
+// Calibrating needs only one row.
+const isShown = (camera) => !calibrating || camera.row === 0;
+
+const drawSlot = (slot) => cameras.filter(c => c.slot === slot).forEach(drawCamera);
+
+function shownFrame(row) {
   if (calibrating) return calibrating.frame;
   if (!draft) return null;
-  return peek || view === "before" ? draft.before : draft.after;
+  return shownView(row) === "before" ? draft.before : draft.after;
 }
 
-function imageUrl(slot) {
+function imageUrl({ row, slot }) {
   if (!draft && !calibrating) return null;
-  const frame = shownFrame();
+  const frame = shownFrame(row);
   if (!hasImage(slot, frame)) return null;
-  if (calibrating || peek || view !== "difference") return `${base()}/frames/${frame}/${slot + 1}.jpg`;
+  if (calibrating || shownView(row) !== "difference") return `${base()}/frames/${frame}/${slot + 1}.jpg`;
   if (!hasImage(slot, draft.before)) return `${base()}/frames/${frame}/${slot + 1}.jpg`;
   return `${base()}/difference/${draft.before}/${draft.after}/${slot + 1}.jpg`;
 }
 
 function renderCamera(camera) {
-  const url = imageUrl(camera.slot);
+  camera.box.hidden = !isShown(camera);
+  const url = imageUrl(camera);
   if (url !== camera.src) {
     camera.src = url;
     if (url) {
       const image = new Image();
-      image.onload = () => { if (camera.src === url) { camera.image = image; if (!camera.zoom) fit(camera); drawCamera(camera); } };
+      image.onload = () => { if (camera.src === url) { camera.image = image; drawCamera(camera); } };
       image.onerror = () => { if (camera.src === url) { camera.image = null; drawCamera(camera); } };
       image.src = url;
     } else {
@@ -555,7 +573,9 @@ function renderCamera(camera) {
 function renderCameraHead(camera) {
   const slot = camera.slot;
   const parts = [el("b", {}, `Camera ${slot + 1}`)];
-  if (calibrating) {
+  if (camera.row > 0) {  // the top row has the controls
+    if (camera.hover) parts.push(el("span", { class: "small muted" }, `cursor: ${camera.hover}`));
+  } else if (calibrating) {
     const points = calibrating.points[slot];
     const placed = points.filter(Boolean).length;
     const proposed = calibrating.proposed[slot].filter(Boolean).length;
@@ -631,7 +651,10 @@ function fit(camera, whole = false) {
   camera.zoom = { scale, x: box[0] + box[2] / 2 - w / scale / 2, y: box[1] + box[3] / 2 - h / scale / 2 };
 }
 
-function fitAll(whole = false) { cameras.forEach(c => { c.zoom = null; if (c.image) fit(c, whole); }); }
+function fitAll(whole = false) {
+  cameras.forEach(c => { c.zoom = null; });
+  cameras.forEach(c => { if (!c.zoom && c.image && isShown(c)) fit(c, whole); });
+}
 
 const toCanvas = (camera, p) => [(p[0] - camera.zoom.x) * camera.zoom.scale, (p[1] - camera.zoom.y) * camera.zoom.scale];
 
@@ -665,6 +688,7 @@ function project(matrix, [x, y]) {
 // Drawing
 
 function drawCamera(camera) {
+  if (!isShown(camera)) return;
   const canvas = camera.canvas;
   const [w, h, ratio] = canvasSize(camera);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -681,7 +705,7 @@ function drawCamera(camera) {
   const z = camera.zoom;
   g.imageSmoothingEnabled = z.scale < 2.5;
   g.drawImage(camera.image, -z.x * z.scale, -z.y * z.scale, camera.image.width * z.scale, camera.image.height * z.scale);
-  const frame = shownFrame();
+  const frame = shownFrame(camera.row);
   const label = calibrating ? calibrationLabel(camera.slot, frame) : null;
   const matrix = calibrating ? label && label.matrix : calibrationAt(camera.slot, frame);
   if (overlay && matrix) drawBoard(g, camera, matrix, ratio);
@@ -731,7 +755,7 @@ function cross(g, x, y, size, colour, width) {
 }
 
 function drawTips(g, camera, ratio) {
-  if (!draft || peek || view === "before") return;
+  if (!draft || shownView(camera.row) === "before") return;
   const slot = camera.slot;
   const item = currentItem();
   const earlier = item ? item.on_board : [];
@@ -813,13 +837,13 @@ function attachPointer(camera) {
       const p = toImage(camera, e);
       calibrating.proposed[camera.slot][down.grabbed] = null;
       calibrating.points[camera.slot][down.grabbed] = p;
-      drawCamera(camera);
+      drawSlot(camera.slot);
       return;
     }
     const ratio = window.devicePixelRatio || 1;
     camera.zoom.x = down.zoom.x - dx * ratio / camera.zoom.scale;
     camera.zoom.y = down.zoom.y - dy * ratio / camera.zoom.scale;
-    drawCamera(camera);
+    drawSlot(camera.slot);
   });
   canvas.addEventListener("pointerup", (e) => {
     if (!down) return;
@@ -843,7 +867,7 @@ function attachPointer(camera) {
     const after = toImage(camera, e);
     camera.zoom.x += before[0] - after[0];
     camera.zoom.y += before[1] - after[1];
-    drawCamera(camera);
+    drawSlot(camera.slot);
   }, { passive: false });
 }
 
@@ -1016,6 +1040,7 @@ $("#next").addEventListener("click", () => select(current + 1));
 $("#next-todo").addEventListener("click", nextTodo);
 for (const b of $$("[data-kind]")) b.addEventListener("click", () => setKind(b.dataset.kind));
 $("#clear-label").addEventListener("click", () => { draft.kind = null; draft.throws = []; save(); });
+$("#confirm").addEventListener("click", commitScore);
 $("#add-dart").addEventListener("click", () => {
   if (!draft) return;
   if (draft.kind !== "throw") { draft.kind = "throw"; draft.throws = []; }
@@ -1031,7 +1056,7 @@ $("#remove-dart").addEventListener("click", () => {
   $("#score").value = draft.throws[0] ? scoreInput(draft.throws[0]) : "";
   save();
 });
-for (const b of $$("[data-view]")) b.addEventListener("click", () => { view = b.dataset.view; render(); });
+for (const b of $$("[data-view]")) b.addEventListener("click", () => { views[Number(b.dataset.row)] = b.dataset.view; render(); });
 $("#overlay").addEventListener("click", () => { overlay = !overlay; render(); });
 $("#fit").addEventListener("click", () => { fitAll(); render(); });
 $("#whole").addEventListener("click", () => { fitAll(true); render(); });
@@ -1062,7 +1087,7 @@ document.addEventListener("keydown", (e) => {
     ArrowUp: () => select(current - 1),
     ArrowDown: () => select(current + 1),
     " ": () => { if (!peek) { peek = true; render(); } },
-    v: () => { view = view === "difference" ? "after" : "difference"; render(); },
+    v: () => { views[0] = views[0] === "difference" ? "after" : "difference"; render(); },
     c: () => { overlay = !overlay; render(); },
     f: () => { fitAll(!!calibrating); render(); },
     n: () => setKind("none"),

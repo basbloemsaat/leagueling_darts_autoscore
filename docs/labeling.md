@@ -32,11 +32,11 @@ A Calibration applies from its frame until the next Calibration of that camera, 
 
 ## Labeling a change
 
-The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. **Space** shows the frame from before.
+The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can click a tip in either. **Space** shows the frame from before.
 
-- **A Throw:** click the tip of the new dart in each camera. If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Enter** to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
+- **A Throw:** click the tip of the new dart in each camera. If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Confirm** (or **Enter**) to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
 - **Two darts in one change:** use **+ dart** and label each.
-- **A Takeout, a change of lighting or camera position, or nothing that matters** (a dart that wobbled, someone walking past): press **k**, **s** or **n**. For a Takeout or a change of lighting or camera position the engine detected, **Enter** confirms it.
+- **A Takeout, a change of lighting or camera position, or nothing that matters** (a dart that wobbled, someone walking past): press **k**, **s** or **n**. For a Takeout or a change of lighting or camera position the engine detected, **Confirm** or **Enter** confirms it.
 - **A Throw the engine missed:** use **Add a change the engine missed**, set the frames from before and after it, and label it.
 
 The Score is the truth the engine is measured against, so look at the tip rather than trusting the suggestion, especially near a wire. The tip is where the dart's point enters the board, not where the barrel appears to end.
