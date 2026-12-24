@@ -11,8 +11,8 @@ import random
 import time
 from datetime import UTC, datetime
 
-from ochewatch import BULL, Bed, Reporter, ReporterConfig, Score
-from ochewatch.report import DEFAULT_URL
+from leagueling_darts_autoscore import BULL, Bed, Reporter, ReporterConfig, Score
+from leagueling_darts_autoscore.report import DEFAULT_URL
 
 # Rough mix of where darts land.
 BED_WEIGHTS = {
@@ -44,7 +44,7 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
-    logging.getLogger("ochewatch").setLevel(logging.DEBUG)
+    logging.getLogger("leagueling_darts_autoscore").setLevel(logging.DEBUG)
 
     rng = random.Random()
     with Reporter(ReporterConfig(args.board, url=args.url)) as reporter:

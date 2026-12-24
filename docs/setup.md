@@ -1,41 +1,41 @@
 # Setting up a Board's computer
 
-How to install ochewatch on the computer attached to a Board's cameras, so it starts by itself when the computer is switched on. This works on a NUC or similar x86-64 mini PC, or a Raspberry Pi 5, running a Linux distribution with systemd, such as Debian or Ubuntu.
+How to install leagueling darts autoscore on the computer attached to a Board's cameras, so it starts by itself when the computer is switched on. This works on a NUC or similar x86-64 mini PC, or a Raspberry Pi 5, running a Linux distribution with systemd, such as Debian or Ubuntu.
 
-The computer is assumed to be on the venue network already (see [ADR 0009](adr/0009-configured-through-web-interface.md)). Everything after installation is done from a phone or laptop through ochewatch's web interface.
+The computer is assumed to be on the venue network already (see [ADR 0009](adr/0009-configured-through-web-interface.md)). Everything after installation is done from a phone or laptop through leagueling darts autoscore's web interface.
 
 ## Cameras
 
 Plug each camera into its own USB port on the computer itself, not into a shared hub. Webcams reserve a fixed share of USB bandwidth when they start, and three of them on one hub can leave the third without enough to start at 720p.
 
-ochewatch identifies cameras by the port they're plugged into, so a camera stays in its slot across reboots as long as nobody swaps the cables. Label the cables with their port, so they go back in the same place after the rig has been moved.
+leagueling darts autoscore identifies cameras by the port they're plugged into, so a camera stays in its slot across reboots as long as nobody swaps the cables. Label the cables with their port, so they go back in the same place after the rig has been moved.
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) and a copy of the ochewatch repository on the computer:
+You need [uv](https://docs.astral.sh/uv/) and a copy of the leagueling darts autoscore repository on the computer:
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh    # installs uv for your user
-git clone <repository URL> ochewatch
-cd ochewatch
+git clone <repository URL> leagueling_darts_autoscore
+cd leagueling_darts_autoscore
 ```
 
-Install ochewatch, together with its own copy of Python, into `/opt/ochewatch`:
+Install leagueling darts autoscore, together with its own copy of Python, into `/opt/leagueling_darts_autoscore`:
 
 ```sh
-sudo env UV_TOOL_DIR=/opt/ochewatch/tools UV_TOOL_BIN_DIR=/opt/ochewatch/bin \
-    UV_PYTHON_INSTALL_DIR=/opt/ochewatch/python \
+sudo env UV_TOOL_DIR=/opt/leagueling_darts_autoscore/tools UV_TOOL_BIN_DIR=/opt/leagueling_darts_autoscore/bin \
+    UV_PYTHON_INSTALL_DIR=/opt/leagueling_darts_autoscore/python \
     "$(command -v uv)" tool install --managed-python --python 3.12 .
 ```
 
-This takes about 450 MB, mostly OpenCV, ONNX Runtime and Python. Everything ochewatch runs lives under `/opt/ochewatch`, so the service doesn't depend on any user's home directory or on the distribution's Python version.
+This takes about 450 MB, mostly OpenCV, ONNX Runtime and Python. Everything leagueling darts autoscore runs lives under `/opt/leagueling_darts_autoscore`, so the service doesn't depend on any user's home directory or on the distribution's Python version.
 
 Install the service and start it:
 
 ```sh
-sudo cp deploy/ochewatch.service /etc/systemd/system/
+sudo cp deploy/leagueling_darts_autoscore.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now ochewatch
+sudo systemctl enable --now leagueling_darts_autoscore
 ```
 
 The service runs as a throwaway user of its own, with access to the cameras but not to anyone's files. It starts when the computer boots, and is restarted if it ever crashes.
@@ -48,7 +48,7 @@ sudo ufw allow 8080/tcp
 
 ## First use
 
-Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's IP address (`hostname -I` shows it) or its local name, such as `board3` or `board3.local`. Other domain names are refused, unless they're the computer's own full hostname, so that a website can't pose as ochewatch.
+Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's IP address (`hostname -I` shows it) or its local name, such as `board3` or `board3.local`. Other domain names are refused, unless they're the computer's own full hostname, so that a website can't pose as leagueling darts autoscore.
 
 1. **Choose the admin password straight away.** Until one is set, whoever opens the interface first gets to choose it.
 2. Set the **Board number**.
@@ -63,18 +63,18 @@ Settings take effect straight away, without a restart.
 ## Day to day
 
 ```sh
-systemctl status ochewatch          # is it running?
-journalctl -u ochewatch -f          # follow the log
-sudo systemctl restart ochewatch    # restart it
+systemctl status leagueling_darts_autoscore          # is it running?
+journalctl -u leagueling_darts_autoscore -f          # follow the log
+sudo systemctl restart leagueling_darts_autoscore    # restart it
 ```
 
-Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/ochewatch`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. When a Recording stops, ochewatch compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
+Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/leagueling_darts_autoscore`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. When a Recording stops, leagueling darts autoscore compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
 
 **Forgotten admin password:** delete the password file and restart. The next person to open the web interface chooses a new one, so open it yourself right away.
 
 ```sh
-sudo rm /var/lib/ochewatch/admin-password
-sudo systemctl restart ochewatch
+sudo rm /var/lib/leagueling_darts_autoscore/admin-password
+sudo systemctl restart leagueling_darts_autoscore
 ```
 
 ## Updating
@@ -82,23 +82,23 @@ sudo systemctl restart ochewatch
 Restarting stops a Recording in progress (what was recorded so far is kept), so update when the Board isn't recording:
 
 ```sh
-cd ochewatch
+cd leagueling_darts_autoscore
 git pull
-sudo env UV_TOOL_DIR=/opt/ochewatch/tools UV_TOOL_BIN_DIR=/opt/ochewatch/bin \
-    UV_PYTHON_INSTALL_DIR=/opt/ochewatch/python \
+sudo env UV_TOOL_DIR=/opt/leagueling_darts_autoscore/tools UV_TOOL_BIN_DIR=/opt/leagueling_darts_autoscore/bin \
+    UV_PYTHON_INSTALL_DIR=/opt/leagueling_darts_autoscore/python \
     "$(command -v uv)" tool install --reinstall --managed-python --python 3.12 .
-sudo cp deploy/ochewatch.service /etc/systemd/system/
+sudo cp deploy/leagueling_darts_autoscore.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl restart ochewatch
+sudo systemctl restart leagueling_darts_autoscore
 ```
 
 ## Uninstalling
 
 ```sh
-sudo systemctl disable --now ochewatch
-sudo rm /etc/systemd/system/ochewatch.service
+sudo systemctl disable --now leagueling_darts_autoscore
+sudo rm /etc/systemd/system/leagueling_darts_autoscore.service
 sudo systemctl daemon-reload
-sudo rm -rf /opt/ochewatch
+sudo rm -rf /opt/leagueling_darts_autoscore
 ```
 
-This leaves the settings and Recordings, in `/var/lib/private/ochewatch`; delete that too to remove everything.
+This leaves the settings and Recordings, in `/var/lib/private/leagueling_darts_autoscore`; delete that too to remove everything.

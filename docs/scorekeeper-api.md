@@ -1,15 +1,15 @@
 # Scorekeeper API
 
-How ochewatch reports **Throws** to a **Scorekeeper**. See ADR 0002 for why only single Throws are reported, and ADR 0006 for the delivery guarantees.
+How leagueling darts autoscore reports **Throws** to a **Scorekeeper**. See ADR 0002 for why only single Throws are reported, and ADR 0006 for the delivery guarantees.
 
 ## Request
 
-For every dart that lands, ochewatch sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardnumber}`; `{boardnumber}` is replaced by the **Board number**, and a URL without it is used as is. Only `http://` is supported.
+For every dart that lands, leagueling darts autoscore sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardnumber}`; `{boardnumber}` is replaced by the **Board number**, and a URL without it is used as is. Only `http://` is supported.
 
 ```http
 POST /score/3 HTTP/1.1
 Content-Type: application/json
-User-Agent: ochewatch/0.1.0
+User-Agent: leagueling_darts_autoscore/0.1.0
 
 {
   "board_number": 3,
@@ -25,7 +25,7 @@ User-Agent: ochewatch/0.1.0
 | Field          | Type                | Meaning |
 |----------------|---------------------|---------|
 | `board_number` | integer             | The Board the dart landed in. |
-| `sequence`     | integer ≥ 1         | Per Board, goes up by one for every Throw detected. Resets to 1 when ochewatch restarts. |
+| `sequence`     | integer ≥ 1         | Per Board, goes up by one for every Throw detected. Resets to 1 when leagueling darts autoscore restarts. |
 | `timestamp`    | RFC 3339 string, UTC | When the dart landed. |
 | `segment`      | 1–20 or 25          | The wedge the dart is in, or 25 for the outer bull and bull. |
 | `bed`          | string              | One of `double`, `outer_single`, `treble`, `inner_single`, `outer_bull`, `bull`, `outside`. |
@@ -36,7 +36,7 @@ User-Agent: ochewatch/0.1.0
 
 ## Response
 
-| Response                         | ochewatch does |
+| Response                         | leagueling darts autoscore does |
 |----------------------------------|----------------|
 | any 2xx                          | Treats the Throw as delivered. The body is ignored. |
 | 5xx, 408, 429, timeout, no connection | Retries the same Throw with backoff (100 ms, doubling, at most 1 s apart). |
@@ -46,9 +46,9 @@ A Throw that isn't delivered within 5 seconds of being detected is logged and dr
 
 ## What a Scorekeeper should handle
 
-- **Gaps.** A Throw that was dropped leaves a gap in `sequence`. ochewatch never sends it later.
+- **Gaps.** A Throw that was dropped leaves a gap in `sequence`. leagueling darts autoscore never sends it later.
 - **Duplicates.** If a response is lost (for example, it timed out), the same Throw is sent again with the same `sequence` and `timestamp`. Ignore Throws you already have.
-- **Restarts.** When ochewatch restarts, `sequence` starts again at 1 with a newer `timestamp`.
+- **Restarts.** When leagueling darts autoscore restarts, `sequence` starts again at 1 with a newer `timestamp`.
 - **No corrections.** A Throw is never retracted or amended. Corrections, such as a dart that fell out, are up to the Scorekeeper.
 
 ## Test Scorekeeper

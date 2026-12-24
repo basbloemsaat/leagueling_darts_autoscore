@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from ochewatch import Bed, Score, Throw
-from ochewatch.throw import ThrowError
+from leagueling_darts_autoscore import Bed, Score, Throw
+from leagueling_darts_autoscore.throw import ThrowError
 
 WIRE = {
     "board_number": 3,

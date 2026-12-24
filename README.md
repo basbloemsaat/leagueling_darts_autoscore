@@ -1,6 +1,6 @@
-# ochewatch
+# leagueling darts autoscore
 
-Open-source steel-tip darts autoscoring. ochewatch watches a dartboard through three cameras and reports the score of every dart that lands in it to a Scorekeeper (for example, league software) over HTTP.
+Open-source steel-tip darts autoscoring. leagueling darts autoscore watches a dartboard through three cameras and reports the score of every dart that lands in it to a Scorekeeper (for example, league software) over HTTP.
 
 See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for design decisions.
 
@@ -25,36 +25,36 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 ## Running
 
 ```sh
-uv run ochewatch run
+uv run leagueling_darts_autoscore run
 ```
 
 This starts the engine and its web interface on port 8080, reachable from the venue network (`--listen 127.0.0.1:8080` keeps it on the box). Everything is set up from there: the Board number, the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
 
-To install ochewatch on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
+To install leagueling darts autoscore on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
 
-Settings, the admin password, Calibrations and Recordings are kept in `~/.local/share/ochewatch` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
+Settings, the admin password, Calibrations and Recordings are kept in `~/.local/share/leagueling_darts_autoscore` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
 
-ochewatch doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Given a keypoint model, it calibrates its cameras automatically, and draws the board's lines over each camera's image so you can check; without one, cameras are calibrated by hand in the web interface (see [docs/model.md](docs/model.md#automatic-calibration)).
+leagueling darts autoscore doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Given a keypoint model, it calibrates its cameras automatically, and draws the board's lines over each camera's image so you can check; without one, cameras are calibrated by hand in the web interface (see [docs/model.md](docs/model.md#automatic-calibration)).
 
 ## Labeling
 
 Downloaded Recordings are labeled on your own computer, in a local web page: where each Throw's tip is in every camera, and its true Score.
 
 ```sh
-uv run ochewatch label ~/ochewatch-recordings      # then open http://localhost:8081/
-uv run ochewatch label --summary ~/ochewatch-recordings
+uv run leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings      # then open http://localhost:8081/
+uv run leagueling_darts_autoscore label --summary ~/leagueling_darts_autoscore-recordings
 ```
 
-See [docs/labeling.md](docs/labeling.md) for how, and for the format of the Labels. The engine compacts each Recording when it stops, removing most of the frames in which nothing happens without disturbing Labels; `uv run ochewatch compact` does the same for Recordings that weren't (see [docs/recording-format.md](docs/recording-format.md#compacting)).
+See [docs/labeling.md](docs/labeling.md) for how, and for the format of the Labels. The engine compacts each Recording when it stops, removing most of the frames in which nothing happens without disturbing Labels; `uv run leagueling_darts_autoscore compact` does the same for Recordings that weren't (see [docs/recording-format.md](docs/recording-format.md#compacting)).
 
 ## Training the keypoint model
 
 The model that finds tips and Calibration points is trained on labeled Recordings, on your own computer:
 
 ```sh
-uv run ochewatch dataset ~/ochewatch-dataset ~/ochewatch-recordings --val 'board7-*'
-uv run --group train ochewatch train ~/ochewatch-dataset --out ~/ochewatch-model
-uv run ochewatch check-model ~/ochewatch-model/keypoints.onnx ~/ochewatch-recordings/board7-*
+uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board7-*'
+uv run --group train leagueling_darts_autoscore train ~/leagueling_darts_autoscore-dataset --out ~/leagueling_darts_autoscore-model
+uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board7-*
 ```
 
 See [docs/model.md](docs/model.md) for what goes into the dataset, how to read the results, and how to put the model on a Board.
@@ -69,19 +69,19 @@ uvx ruff check
 
 # Try the engine without cameras: set every camera to "synthetic" in the web
 # interface, or start from a settings file that does.
-mkdir -p /tmp/ochewatch && printf '[cameras]\ndevices = ["synthetic", "synthetic", "synthetic"]\n' > /tmp/ochewatch/settings.toml
-uv run ochewatch run --data-dir /tmp/ochewatch    # then open http://localhost:8080/
+mkdir -p /tmp/leagueling_darts_autoscore && printf '[cameras]\ndevices = ["synthetic", "synthetic", "synthetic"]\n' > /tmp/leagueling_darts_autoscore/settings.toml
+uv run leagueling_darts_autoscore run --data-dir /tmp/leagueling_darts_autoscore    # then open http://localhost:8080/
 
 # Replay a Recording through change detection, or label it:
-uv run ochewatch detect /tmp/ochewatch/recordings/board1-20261220-213000
-uv run ochewatch label /tmp/ochewatch/recordings
+uv run leagueling_darts_autoscore detect /tmp/leagueling_darts_autoscore/recordings/board1-20261220-213000
+uv run leagueling_darts_autoscore label /tmp/leagueling_darts_autoscore/recordings
 
 # Try the reporting client against the test Scorekeeper:
 uv run test-scorekeeper
 uv run python examples/fake_throws.py --board 3 --count 9
 ```
 
-A video file can also be used as a camera, which is handy for trying out footage. The JSON that ochewatch POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
+A video file can also be used as a camera, which is handy for trying out footage. The JSON that leagueling darts autoscore POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
 
 ## License
 

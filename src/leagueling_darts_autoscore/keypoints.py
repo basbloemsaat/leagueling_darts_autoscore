@@ -6,7 +6,7 @@ It knows 21 classes of object (ADR 0011): a dart's tip, and each of the 20
 Calibration points as a class of its own, so it says which Calibration point
 it found. Every object is a small square centred on its point, with that
 point as its one keypoint. ``KeypointModel`` is the "image in, keypoints out"
-interface the rest of ochewatch uses, so the model behind it can be swapped.
+interface the rest of leagueling darts autoscore uses, so the model behind it can be swapped.
 
 Pixel positions are measured from the top-left corner of the image, so the
 centre of the top-left pixel is at (0.5, 0.5).
@@ -25,7 +25,7 @@ from typing import Any, Protocol
 import cv2
 import numpy as np
 
-from ochewatch.calibration import CALIBRATION_POINTS, Pixel, point_name
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Pixel, point_name
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ class KeypointModel(Protocol):
 
 
 class OnnxKeypointModel:
-    """A YOLO pose model exported to ONNX by ``ochewatch train``."""
+    """A YOLO pose model exported to ONNX by ``leagueling_darts_autoscore train``."""
 
     def __init__(self, path: Path, threads: int = 2, session: Any = None) -> None:
         self.path = path
@@ -95,10 +95,12 @@ class OnnxKeypointModel:
         metadata = _metadata(session)
         names = metadata.get("names")
         if names is not None and tuple(names) != CLASSES:
-            raise ModelError(f"{path.name} wasn't trained for ochewatch's classes (it knows {', '.join(names[:4])}, …)")
+            raise ModelError(f"{path.name} wasn't trained for leagueling darts autoscore's classes "
+                             f"(it knows {', '.join(names[:4])}, …)")
         kpt_shape = metadata.get("kpt_shape") or [1, 3]
         if list(kpt_shape)[0] != 1 or list(kpt_shape)[1] not in (2, 3):
-            raise ModelError(f"{path.name} gives {kpt_shape[0]} keypoints per object; ochewatch needs 1")
+            raise ModelError(f"{path.name} gives {kpt_shape[0]} keypoints per object; "
+                             "leagueling darts autoscore needs 1")
         self._keypoint_values = int(kpt_shape[1])
         model_input = session.get_inputs()[0]
         self._input_name = model_input.name
@@ -219,13 +221,13 @@ def collect(detections: np.ndarray, image_width: int) -> Keypoints:
 
 def find_model(data_dir: Path | None = None, explicit: Path | None = None) -> Path | None:
     """The keypoint model to use: ``explicit`` if given, else ``keypoints.onnx``
-    in the data directory, else the one that comes with ochewatch, if any."""
+    in the data directory, else the one that comes with leagueling darts autoscore, if any."""
     if explicit is not None:
         return explicit
     candidates: list[Path] = []
     if data_dir is not None:
         candidates.append(data_dir / MODEL_FILE)
-    bundled = files("ochewatch").joinpath("models", MODEL_FILE)
+    bundled = files("leagueling_darts_autoscore").joinpath("models", MODEL_FILE)
     if isinstance(bundled, Path):
         candidates.append(bundled)
     return next((c for c in candidates if c.is_file()), None)

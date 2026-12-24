@@ -1,11 +1,11 @@
-# ochewatch
+# leagueling darts autoscore
 
-ochewatch watches a steel-tip dartboard through cameras and reports the score of every dart that lands in it to a **Scorekeeper**, so nobody has to enter scores by hand. Game rules (visits, legs, busts, checkouts) are deliberately outside this context.
+leagueling darts autoscore watches a steel-tip dartboard through cameras and reports the score of every dart that lands in it to a **Scorekeeper**, so nobody has to enter scores by hand. Game rules (visits, legs, busts, checkouts) are deliberately outside this context.
 
 ## Setup
 
 **Board**:
-One physical dartboard together with its camera rig, watched by exactly one ochewatch instance.
+One physical dartboard together with its camera rig, watched by exactly one leagueling darts autoscore instance.
 _Avoid_: Target, station, rig (for the whole unit)
 
 **Board number**:

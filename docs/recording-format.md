@@ -31,7 +31,7 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
 ```json
 {
   "format": 1,
-  "ochewatch_version": "0.1.0",
+  "leagueling_darts_autoscore_version": "0.1.0",
   "board_number": 3,
   "resolution": "1280x720",
   "cameras": ["/dev/v4l/by-path/...-usb-0:1:1.0-video-index0", "/dev/v4l/by-path/...", ""],
@@ -46,7 +46,7 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
 }
 ```
 
-`stopped` is null while recording, and stays null if ochewatch crashed or lost power during the Recording. The frames written up to then are still usable. `dropped` counts frames skipped because the disk couldn't keep up. `stop_reason` is `stopped`, `ochewatch stopped`, `disk almost full`, or `error: ...`. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
+`stopped` is null while recording, and stays null if leagueling darts autoscore crashed or lost power during the Recording. The frames written up to then are still usable. `dropped` counts frames skipped because the disk couldn't keep up. `stop_reason` is `stopped`, `leagueling darts autoscore stopped`, `disk almost full`, or `error: ...`. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
 
 ### frames.jsonl
 
@@ -82,19 +82,19 @@ The live engine sees 10 frames per second, so `t_before` and `t_after` don't alw
 
 ## Replaying
 
-`ochewatch detect <directory>` runs change detection over a Recording and prints what it finds, for tuning detection against real footage. In Python, `ochewatch.recording.read_frames(directory)` yields the Recording frame by frame in the form the engine uses.
+`leagueling_darts_autoscore detect <directory>` runs change detection over a Recording and prints what it finds, for tuning detection against real footage. In Python, `leagueling_darts_autoscore.recording.read_frames(directory)` yields the Recording frame by frame in the form the engine uses.
 
-`ochewatch label <directory>` opens it in the labeling tool; see [labeling.md](labeling.md).
+`leagueling_darts_autoscore label <directory>` opens it in the labeling tool; see [labeling.md](labeling.md).
 
 ## Compacting
 
-The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that usually takes seconds, and a few minutes for hours of play on a Raspberry Pi. A Recording that wasn't compacted, because it was made with the setting off, or stopped because ochewatch stopped, or was interrupted, has a **Compact** button in the web interface. Compacting is safe to interrupt: if ochewatch stops while compacting, the Recording is left as it was.
+The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that usually takes seconds, and a few minutes for hours of play on a Raspberry Pi. A Recording that wasn't compacted, because it was made with the setting off, or stopped because leagueling darts autoscore stopped, or was interrupted, has a **Compact** button in the web interface. Compacting is safe to interrupt: if leagueling darts autoscore stops while compacting, the Recording is left as it was.
 
 Downloaded Recordings can be compacted with the `compact` command, too:
 
 ```sh
-uv run ochewatch compact --dry-run ~/ochewatch-recordings    # what would be removed
-uv run ochewatch compact ~/ochewatch-recordings              # every Recording in there, or name just one
+uv run leagueling_darts_autoscore compact --dry-run ~/leagueling_darts_autoscore-recordings    # what would be removed
+uv run leagueling_darts_autoscore compact ~/leagueling_darts_autoscore-recordings              # every Recording in there, or name just one
 ```
 
 Of each run of frames in which nothing changed, compacting keeps 4 (`--keep` to change it): the first and the last, which are the frames just after and just before a change, and two in between. Frames count as unchanged the way change detection sees it: in every camera, less than `min_change` of the view differs from the first frame of the run, so sensor noise doesn't count, and slow drift such as fading daylight still ends a run eventually. Kept frames keep their numbers, and every frame that a Label refers to, or that a change in `changes.jsonl` is matched to, is kept as well, so Labels made before compacting stay valid. Change detection replayed over a compacted Recording finds the same changes, though it may report them settling a little later.

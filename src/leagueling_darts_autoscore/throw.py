@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from ochewatch._parsing import is_int
-from ochewatch.score import Score
+from leagueling_darts_autoscore._parsing import is_int
+from leagueling_darts_autoscore.score import Score
 
 
 class ThrowError(ValueError):

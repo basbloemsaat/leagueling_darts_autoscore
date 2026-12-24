@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 import pytest
 
-from ochewatch.camera import Frame, FrameSet
-from ochewatch.change import CameraChange, Change, ChangeKind
-from ochewatch.recording import (
+from leagueling_darts_autoscore.camera import Frame, FrameSet
+from leagueling_darts_autoscore.change import CameraChange, Change, ChangeKind
+from leagueling_darts_autoscore.recording import (
     Recorder,
     RecordingError,
     delete,

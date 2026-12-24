@@ -1,7 +1,7 @@
 """Calibration: the mapping from one camera's image onto the face of the Board (ADR 0007).
 
 A Calibration is a homography between the board plane, in mm from the centre
-of the bull (see ``ochewatch.geometry``), and a camera's image, in pixels. A
+of the bull (see ``leagueling_darts_autoscore.geometry``), and a camera's image, in pixels. A
 dart's tip touches the board plane, so the homography maps a tip found in the
 image to its position on the board exactly, apart from lens distortion.
 
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from ochewatch.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, Position
+from leagueling_darts_autoscore.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, Position
 
 Pixel = tuple[float, float]
 

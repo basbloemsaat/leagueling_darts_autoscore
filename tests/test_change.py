@@ -5,8 +5,8 @@ import cv2
 import numpy as np
 import pytest
 
-from ochewatch.camera import Frame, FrameSet
-from ochewatch.change import ChangeDetector, ChangeKind, DetectorConfig, DetectorState
+from leagueling_darts_autoscore.camera import Frame, FrameSet
+from leagueling_darts_autoscore.change import ChangeDetector, ChangeKind, DetectorConfig, DetectorState
 
 EPOCH = datetime(2026, 12, 20, 20, 0, tzinfo=UTC)
 WIDTH, HEIGHT = 640, 480

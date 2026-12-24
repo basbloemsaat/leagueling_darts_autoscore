@@ -1,4 +1,4 @@
-"""The labeling tool's web server (``ochewatch label``, see ADR 0010). It runs
+"""The labeling tool's web server (``leagueling_darts_autoscore label``, see ADR 0010). It runs
 on the labeler's own computer and serves a Recording, or every Recording in a
 directory, together with their Labels.
 
@@ -35,9 +35,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from ochewatch.labels import LabelError, RecordingLabels
-from ochewatch.recording import METADATA, RecordingError, find, list_recordings
-from ochewatch.web.base import BaseHandler, HTTPError, Route
+from leagueling_darts_autoscore.labels import LabelError, RecordingLabels
+from leagueling_darts_autoscore.recording import METADATA, RecordingError, find, list_recordings
+from leagueling_darts_autoscore.web.base import BaseHandler, HTTPError, Route
 
 log = logging.getLogger(__name__)
 

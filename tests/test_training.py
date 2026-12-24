@@ -5,9 +5,9 @@ import pytest
 from test_calibration import VIEW, seen
 from test_dataset import POINTS, make
 
-from ochewatch.calibration import Calibration
-from ochewatch.keypoints import Keypoint, Keypoints
-from ochewatch.training import CheckResult, calibration_error, check
+from leagueling_darts_autoscore.calibration import Calibration
+from leagueling_darts_autoscore.keypoints import Keypoint, Keypoints
+from leagueling_darts_autoscore.training import CheckResult, calibration_error, check
 
 
 class ShiftedModel:

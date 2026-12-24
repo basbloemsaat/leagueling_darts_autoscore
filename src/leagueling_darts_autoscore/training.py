@@ -1,11 +1,11 @@
 """Training the keypoint model, and checking it against Labels (roadmap step 5).
 
-``ochewatch train`` trains a YOLO pose model with Ultralytics on a dataset
-made by ``ochewatch dataset``, and exports it to ONNX for the engine. That
+``leagueling_darts_autoscore train`` trains a YOLO pose model with Ultralytics on a dataset
+made by ``leagueling_darts_autoscore dataset``, and exports it to ONNX for the engine. That
 needs the ``train`` dependency group, which brings PyTorch, so it's done on a
-computer of your own, never on a Board's (``uv run --group train ochewatch
-train``). ``ochewatch check-model`` measures a model against labeled
-Recordings, in the terms that matter to ochewatch: how many tips it finds,
+computer of your own, never on a Board's (``uv run --group train leagueling_darts_autoscore
+train``). ``leagueling_darts_autoscore check-model`` measures a model against labeled
+Recordings, in the terms that matter to leagueling darts autoscore: how many tips it finds,
 how precisely, and how far off the automatic Calibration it gives is.
 
 See ``docs/model.md``.
@@ -24,13 +24,13 @@ from pathlib import Path
 
 import cv2
 
-from ochewatch.calibration import Calibration, CalibrationError
-from ochewatch.calibrator import calibrate_image
-from ochewatch.dataset import annotations
-from ochewatch.geometry import STANDARD, Position
-from ochewatch.keypoints import BOX_SIZE, MODEL_FILE, KeypointModel
-from ochewatch.labels import RecordingLabels
-from ochewatch.recording import frame_path
+from leagueling_darts_autoscore.calibration import Calibration, CalibrationError
+from leagueling_darts_autoscore.calibrator import calibrate_image
+from leagueling_darts_autoscore.dataset import annotations
+from leagueling_darts_autoscore.geometry import STANDARD, Position
+from leagueling_darts_autoscore.keypoints import BOX_SIZE, MODEL_FILE, KeypointModel
+from leagueling_darts_autoscore.labels import RecordingLabels
+from leagueling_darts_autoscore.recording import frame_path
 
 BASE_MODEL = "yolo11n-pose.pt"
 """What training starts from: the smallest YOLO11 pose model, pretrained on people (ADR 0007)."""
@@ -48,10 +48,12 @@ def train(dataset: Path, out: Path, epochs: int = 150, imgsz: int = 640, base: s
     try:
         from ultralytics import YOLO
     except ImportError:
-        raise TrainingError("training needs Ultralytics: run it as uv run --group train ochewatch train ...") from None
+        raise TrainingError("training needs Ultralytics: run it as "
+                            "uv run --group train leagueling_darts_autoscore train ...") from None
     data = dataset / "data.yaml"
     if not data.is_file():
-        raise TrainingError(f"{dataset} isn't a dataset made by ochewatch dataset: it has no data.yaml")
+        raise TrainingError(f"{dataset} isn't a dataset made by leagueling_darts_autoscore dataset: "
+                            "it has no data.yaml")
     model = YOLO(base)
     model.train(
         data=str(data.resolve()),
@@ -149,7 +151,7 @@ class CheckResult:
 def check(model: KeypointModel, recording: RecordingLabels,
           include: Callable[[int], bool] = lambda frame: True) -> CheckResult:
     """Runs ``model`` on every usable labeled image of ``recording`` (as
-    ``ochewatch dataset`` would use it) whose frame ``include`` accepts."""
+    ``leagueling_darts_autoscore dataset`` would use it) whose frame ``include`` accepts."""
     result = CheckResult()
     for a in annotations(recording):
         if not include(a.frame):

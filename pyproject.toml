@@ -1,5 +1,5 @@
 [project]
-name = "ochewatch"
+name = "leagueling_darts_autoscore"
 version = "0.1.0"
 description = "Open-source steel-tip darts autoscoring"
 readme = "README.md"
@@ -14,8 +14,8 @@ dependencies = [
 ]
 
 [project.scripts]
-ochewatch = "ochewatch.cli:main"
-test-scorekeeper = "ochewatch.test_scorekeeper:main"
+leagueling_darts_autoscore = "leagueling_darts_autoscore.cli:main"
+test-scorekeeper = "leagueling_darts_autoscore.test_scorekeeper:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]

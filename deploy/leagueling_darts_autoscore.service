@@ -1,13 +1,13 @@
-# systemd unit for running ochewatch on a Board's computer.
+# systemd unit for running leagueling darts autoscore on a Board's computer.
 # Installation: see docs/setup.md.
 
 [Unit]
-Description=ochewatch darts autoscoring
+Description=leagueling darts autoscore
 Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/opt/ochewatch/bin/ochewatch run --data-dir /var/lib/ochewatch --listen 0.0.0.0:8080
+ExecStart=/opt/leagueling_darts_autoscore/bin/leagueling_darts_autoscore run --data-dir /var/lib/leagueling_darts_autoscore --listen 0.0.0.0:8080
 Restart=always
 RestartSec=5
 # Gives a Recording in progress time to be finished properly.
@@ -17,8 +17,8 @@ TimeoutStopSec=30
 DynamicUser=yes
 SupplementaryGroups=video
 # Settings, the admin password, Calibrations, Recordings and any keypoint
-# model put there by hand: /var/lib/ochewatch.
-StateDirectory=ochewatch
+# model put there by hand: /var/lib/leagueling_darts_autoscore.
+StateDirectory=leagueling_darts_autoscore
 StateDirectoryMode=0750
 
 NoNewPrivileges=yes

@@ -1,5 +1,5 @@
 """Training data for the keypoint model, from labeled Recordings (roadmap
-step 5). ``ochewatch dataset`` writes it in the form Ultralytics trains YOLO
+step 5). ``leagueling_darts_autoscore dataset`` writes it in the form Ultralytics trains YOLO
 pose models from; see ``docs/model.md``.
 
 Each image is one camera's frame just after a labeled Throw or Takeout, with
@@ -33,12 +33,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ochewatch._version import __version__
-from ochewatch.calibration import Pixel
-from ochewatch.keypoints import BOX_SIZE, CLASSES, TIP
-from ochewatch.labels import ChangeLabel, LabelKind, RecordingLabels, ThrowLabel
-from ochewatch.recording import METADATA, frame_path, list_recordings
-from ochewatch.throw import format_timestamp
+from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.calibration import Pixel
+from leagueling_darts_autoscore.keypoints import BOX_SIZE, CLASSES, TIP
+from leagueling_darts_autoscore.labels import ChangeLabel, LabelKind, RecordingLabels, ThrowLabel
+from leagueling_darts_autoscore.recording import METADATA, frame_path, list_recordings
+from leagueling_darts_autoscore.throw import format_timestamp
 
 FORMAT = 1
 VAL_FRACTION = 0.2
@@ -195,7 +195,7 @@ def write_dataset(recordings: Sequence[Path], out: Path, is_val: Callable[[Recor
     (out / "data.yaml").write_text(data_yaml(out))
     (out / "dataset.json").write_text(json.dumps({
         "format": FORMAT,
-        "ochewatch_version": __version__,
+        "leagueling_darts_autoscore_version": __version__,
         "made": format_timestamp(datetime.now(UTC)),
         "box_size": BOX_SIZE,
         "recordings": [s.to_json() for s in summaries],
@@ -226,7 +226,7 @@ def label_lines(annotation: Annotation, width: int, height: int) -> list[str]:
 def data_yaml(out: Path) -> str:
     names = "".join(f'  {i}: "{name}"\n' for i, name in enumerate(CLASSES))
     return (
-        "# Written by ochewatch dataset; see docs/model.md.\n"
+        "# Written by leagueling_darts_autoscore dataset; see docs/model.md.\n"
         f"path: {json.dumps(str(out.resolve()))}\n"
         "train: images/train\n"
         "val: images/val\n"

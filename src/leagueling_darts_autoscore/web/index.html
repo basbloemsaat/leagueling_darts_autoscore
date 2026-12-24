@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ochewatch</title>
+<title>leagueling darts autoscore</title>
 <style>
   :root { --bg: #f4f4f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #ddd;
           --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; }
@@ -69,7 +69,7 @@
 </head>
 <body>
 <header>
-  <h1>ochewatch <span id="board" class="muted"></span></h1>
+  <h1>leagueling darts autoscore <span id="board" class="muted"></span></h1>
   <span id="health" class="pill">connecting…</span>
   <span class="spacer"></span>
   <div id="admin"></div>
@@ -592,7 +592,7 @@ async function poll() {
     status = await api("GET", "/api/status");
     render();
   } catch (e) {
-    $("#health").textContent = "ochewatch is not responding";
+    $("#health").textContent = "leagueling darts autoscore is not responding";
     $("#health").className = "pill bad";
   }
   setTimeout(poll, 1000);
@@ -658,7 +658,7 @@ async function loadRecordings() {
     const notes = [];
     if (r.name === active) notes.push("recording");
     else if (!r.complete) notes.push("interrupted");
-    if (r.stop_reason && !["stopped", "ochewatch stopped"].includes(r.stop_reason)) notes.push(r.stop_reason);
+    if (r.stop_reason && !["stopped", "leagueling darts autoscore stopped"].includes(r.stop_reason)) notes.push(r.stop_reason);
     if (r.compacting) notes.push("compacting…");
     else if (r.compacted) notes.push(`compacted, ${r.compacted.removed} frames removed`);
     return el("tr", {},

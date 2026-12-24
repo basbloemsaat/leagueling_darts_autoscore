@@ -8,11 +8,11 @@ import pytest
 from conftest import wait_for
 from test_calibration import VIEW, project, seen
 
-from ochewatch import calibrator as calibrator_module
-from ochewatch.calibration import CalibrationError
-from ochewatch.calibrator import Calibrator, CameraCalibration
-from ochewatch.camera import Frame, FrameSet
-from ochewatch.keypoints import Keypoint, Keypoints, ModelError
+from leagueling_darts_autoscore import calibrator as calibrator_module
+from leagueling_darts_autoscore.calibration import CalibrationError
+from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration
+from leagueling_darts_autoscore.camera import Frame, FrameSet
+from leagueling_darts_autoscore.keypoints import Keypoint, Keypoints, ModelError
 
 IMAGE = np.zeros((720, 1280, 3), np.uint8)
 DEVICES = ["cam-a", "cam-b", ""]

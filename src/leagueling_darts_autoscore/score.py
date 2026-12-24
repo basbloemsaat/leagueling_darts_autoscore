@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from ochewatch._parsing import is_int
+from leagueling_darts_autoscore._parsing import is_int
 
 BULL = 25
 """The Segment of the outer bull and bull."""

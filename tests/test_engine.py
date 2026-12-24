@@ -8,12 +8,12 @@ from test_calibration import seen
 from test_calibrator import FakeModel
 from test_change import with_dart, with_hand
 
-from ochewatch import compaction
-from ochewatch.calibration import CalibrationError
-from ochewatch.change import ChangeKind
-from ochewatch.engine import EngineError, NotFound
-from ochewatch.recording import read_frames
-from ochewatch.settings import Settings, load
+from leagueling_darts_autoscore import compaction
+from leagueling_darts_autoscore.calibration import CalibrationError
+from leagueling_darts_autoscore.change import ChangeKind
+from leagueling_darts_autoscore.engine import EngineError, NotFound
+from leagueling_darts_autoscore.recording import read_frames
+from leagueling_darts_autoscore.settings import Settings, load
 
 
 def show(engine, transform):
@@ -130,7 +130,7 @@ def test_recording(engine):
 
 
 def test_cannot_record_without_cameras(tmp_path):
-    from ochewatch.engine import Engine
+    from leagueling_darts_autoscore.engine import Engine
 
     engine = Engine(Settings(), tmp_path)
     engine.start()
@@ -148,7 +148,7 @@ def test_stopping_the_engine_finishes_the_recording(engine):
     engine.stop()
     info = next(i for i in engine.recordings() if i.name == name)
     assert info.complete
-    assert info.metadata["stop_reason"] == "ochewatch stopped"
+    assert info.metadata["stop_reason"] == "leagueling darts autoscore stopped"
     assert all(c.closed for c in engine.fake_cameras.made)
 
 
@@ -237,7 +237,7 @@ HALF = [(x / 2, y / 2) for x, y in seen()]  # a view of the board that fits in t
 def calibrating_engine(tmp_path):
     from conftest import FakeCameras
 
-    from ochewatch.engine import Engine
+    from leagueling_darts_autoscore.engine import Engine
 
     model = FakeModel(HALF)
     engine = Engine(Settings(board_number=5, cameras=("cam-a", "cam-b", "")), tmp_path / "data",

@@ -4,7 +4,7 @@ A **Board** in a venue has no keyboard or screen, so everything a person needs t
 
 Anyone on the venue network can view status. Changing anything requires a local admin password, set the first time the interface is opened, so a curious player can't redirect scores mid-match. The password exists only on the box and is not an account (see ADR 0004). Settings are stored in a TOML file on the box, written by the web interface, and take effect without a reboot.
 
-Network setup is out of scope: the box is assumed to already be online when ochewatch starts.
+Network setup is out of scope: the box is assumed to already be online when leagueling darts autoscore starts.
 
 ## Considered Options
 

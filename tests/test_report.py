@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from conftest import Mock
 
-from ochewatch import (
+from leagueling_darts_autoscore import (
     BULL,
     Bed,
     Reporter,
@@ -17,7 +17,7 @@ from ochewatch import (
     Score,
     __version__,
 )
-from ochewatch.report import ConfigError, is_retryable
+from leagueling_darts_autoscore.report import ConfigError, is_retryable
 
 T20 = Score(20, Bed.TREBLE)
 
@@ -108,7 +108,7 @@ def test_delivers_throws_in_order_with_sequence_numbers(serve):
     assert received.board_number == 4
     assert received.timestamp == first.timestamp
     assert headers["Content-Type"] == "application/json"
-    assert headers["User-Agent"] == f"ochewatch/{__version__}"
+    assert headers["User-Agent"] == f"leagueling_darts_autoscore/{__version__}"
 
 
 def test_retries_server_errors_until_delivered(serve):

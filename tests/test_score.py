@@ -1,6 +1,6 @@
 import pytest
 
-from ochewatch import BULL, Bed, Score, ScoreError
+from leagueling_darts_autoscore import BULL, Bed, Score, ScoreError
 
 
 @pytest.mark.parametrize("segment", [1, 20, 25])

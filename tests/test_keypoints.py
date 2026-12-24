@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from ochewatch.keypoints import (
+from leagueling_darts_autoscore.keypoints import (
     CLASSES,
     TIP,
     Keypoint,
@@ -115,7 +115,7 @@ def test_finds_keypoints_in_image_pixels(tmp_path):
 
 
 def test_a_model_for_other_classes_is_refused(tmp_path):
-    with pytest.raises(ModelError, match="wasn't trained for ochewatch"):
+    with pytest.raises(ModelError, match="wasn't trained for leagueling darts autoscore"):
         OnnxKeypointModel(tmp_path / "people.onnx", session=FakeSession(raw_output([]), ["person"]))
 
 

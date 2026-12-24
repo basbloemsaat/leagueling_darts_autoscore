@@ -5,8 +5,8 @@ import cv2
 import numpy as np
 import pytest
 
-from ochewatch.camera import CameraState, OpenCVCamera, _port, check_device, list_devices, open_camera
-from ochewatch.synthetic import SyntheticBoard, SyntheticCamera
+from leagueling_darts_autoscore.camera import CameraState, OpenCVCamera, _port, check_device, list_devices, open_camera
+from leagueling_darts_autoscore.synthetic import SyntheticBoard, SyntheticCamera
 
 
 def wait_for(condition, timeout=5.0):

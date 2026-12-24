@@ -35,10 +35,10 @@ from typing import Any
 
 import numpy as np
 
-from ochewatch.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Fit, Pixel, fit
-from ochewatch.camera import FrameSet
-from ochewatch.keypoints import KeypointModel, ModelError
-from ochewatch.throw import format_timestamp
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Fit, Pixel, fit
+from leagueling_darts_autoscore.camera import FrameSet
+from leagueling_darts_autoscore.keypoints import KeypointModel, ModelError
+from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
 

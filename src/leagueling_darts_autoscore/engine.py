@@ -20,14 +20,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ochewatch._version import __version__
-from ochewatch.calibration import Pixel
-from ochewatch.calibrator import Calibrator, CameraCalibration, ModelLoader
-from ochewatch.camera import Camera, CameraState, Frame, FrameSet, open_camera
-from ochewatch.change import Change, ChangeDetector, ChangeKind, DetectorConfig, DetectorState
-from ochewatch.compaction import Compactor
-from ochewatch.keypoints import find_model, load_model
-from ochewatch.recording import (
+from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.calibration import Pixel
+from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration, ModelLoader
+from leagueling_darts_autoscore.camera import Camera, CameraState, Frame, FrameSet, open_camera
+from leagueling_darts_autoscore.change import Change, ChangeDetector, ChangeKind, DetectorConfig, DetectorState
+from leagueling_darts_autoscore.compaction import Compactor
+from leagueling_darts_autoscore.keypoints import find_model, load_model
+from leagueling_darts_autoscore.recording import (
     Recorder,
     RecordingError,
     RecordingInfo,
@@ -35,8 +35,8 @@ from ochewatch.recording import (
     find,
     list_recordings,
 )
-from ochewatch.settings import CAMERA_SLOTS, Settings, format_resolution, save
-from ochewatch.throw import format_timestamp
+from leagueling_darts_autoscore.settings import CAMERA_SLOTS, Settings, format_resolution, save
+from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ class Engine:
         model_loader: ModelLoader | None = None,
     ) -> None:
         """``model_path`` is the keypoint model to use, instead of looking for
-        one (see ``ochewatch.keypoints.find_model``); ``model_loader`` loads
+        one (see ``leagueling_darts_autoscore.keypoints.find_model``); ``model_loader`` loads
         one, for tests."""
         self.data_dir = data_dir
         self.recordings_dir = data_dir / "recordings"
@@ -138,7 +138,7 @@ class Engine:
             recorder, self._recorder = self._recorder, None
             cameras, self._cameras = self._cameras, [None] * CAMERA_SLOTS
         if recorder is not None:
-            recorder.stop("ochewatch stopped")
+            recorder.stop("leagueling darts autoscore stopped")
         for camera in cameras:
             if camera is not None:
                 camera.close()

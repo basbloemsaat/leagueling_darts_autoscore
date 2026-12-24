@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ochewatch labeling</title>
+<title>leagueling darts autoscore labeling</title>
 <style>
   :root { --bg: #f4f4f2; --card: #fff; --text: #1d1d1f; --muted: #6b6b70; --line: #ddd;
           --accent: #1f6feb; --ok: #1a7f37; --warn: #9a6700; --bad: #cf222e; --sel: #e6efff; }
@@ -57,7 +57,7 @@
 </head>
 <body>
 <header>
-  <h1>ochewatch labeling</h1>
+  <h1>leagueling darts autoscore labeling</h1>
   <select id="recording"></select>
   <span id="progress" class="small"></span>
   <label class="small"><input type="checkbox" id="complete"> every Throw in this Recording is labeled</label>
@@ -152,7 +152,7 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 
-// Board geometry, in mm from the centre of the bull (see ochewatch.geometry).
+// Board geometry, in mm from the centre of the bull (see leagueling_darts_autoscore.geometry).
 const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const RINGS = [6.35, 15.9, 99, 107, 162, 170];
 const POINT_ORDER = [0, 5, 10, 15, 2, 7, 12, 17, 1, 3, 4, 6, 8, 9, 11, 13, 14, 16, 18, 19];
@@ -271,7 +271,7 @@ async function loadRecordings() {
   const select = $("#recording");
   select.replaceChildren(...recordings.map(r => el("option", { value: r.name },
     r.error ? `${r.name} (can't be read)` : recordingText(r.name, r.progress))));
-  const wanted = localStorage.getItem("ochewatch-label-recording");
+  const wanted = localStorage.getItem("leagueling_darts_autoscore-label-recording");
   const choice = recordings.find(r => r.name === wanted && !r.error) || recordings.find(r => !r.error);
   if (!choice) { showError(new Error("there are no readable Recordings here")); return; }
   select.value = choice.name;
@@ -287,10 +287,10 @@ async function openRecording(name) {
   rec.missing = rec.frames.missing.map(list => new Set(list));
   rec.times = new Map(rec.frames.numbers.map((n, i) => [n, rec.frames.t[i]]));
   state = await api("GET", `${base()}/labels`);
-  localStorage.setItem("ochewatch-label-recording", name);
+  localStorage.setItem("leagueling_darts_autoscore-label-recording", name);
   calibrating = null;
   buildCameras();
-  const saved = Number(localStorage.getItem(`ochewatch-label-position-${name}`));
+  const saved = Number(localStorage.getItem(`leagueling_darts_autoscore-label-position-${name}`));
   const firstTodo = state.items.findIndex(isTodo);
   select(Number.isInteger(saved) && saved > 0 && saved < state.items.length ? saved : Math.max(0, firstTodo));
 }
@@ -340,7 +340,7 @@ function select(index) {
     : { before: item.before, after: item.after, kind: null, throws: [] };
   active = Math.max(0, draft.throws.findIndex(t => t.segment == null));
   if (active >= draft.throws.length) active = 0;
-  localStorage.setItem(`ochewatch-label-position-${rec.name}`, current);
+  localStorage.setItem(`leagueling_darts_autoscore-label-position-${rec.name}`, current);
   $("#score").value = draft.throws[active] ? scoreInput(draft.throws[active]) : "";
   fitAll();
   render();

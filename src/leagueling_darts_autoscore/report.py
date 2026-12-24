@@ -21,9 +21,9 @@ from datetime import datetime
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from ochewatch._version import __version__
-from ochewatch.score import Score
-from ochewatch.throw import Throw
+from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.score import Score
+from leagueling_darts_autoscore.throw import Throw
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +33,7 @@ BOARD_NUMBER_PLACEHOLDER = "{boardnumber}"
 DEFAULT_URL = "http://localhost:12345/score/{boardnumber}"
 """Default Scorekeeper URL: the test Scorekeeper on the same machine."""
 
-USER_AGENT = f"ochewatch/{__version__}"
+USER_AGENT = f"leagueling_darts_autoscore/{__version__}"
 
 INITIAL_BACKOFF = 0.1
 MAX_BACKOFF = 1.0

@@ -25,10 +25,10 @@ from typing import IO, Any
 import cv2
 import numpy as np
 
-from ochewatch._version import __version__
-from ochewatch.camera import Frame, FrameSet
-from ochewatch.change import Change
-from ochewatch.throw import format_timestamp
+from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.camera import Frame, FrameSet
+from leagueling_darts_autoscore.change import Change
+from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ class Recorder:
         self._stop_reason: str | None = None
         self._metadata = {
             "format": FORMAT,
-            "ochewatch_version": __version__,
+            "leagueling_darts_autoscore_version": __version__,
             **metadata,
             "fps": fps,
             "started": format_timestamp(self._started),

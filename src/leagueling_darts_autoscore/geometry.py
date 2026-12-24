@@ -20,7 +20,7 @@ import math
 from dataclasses import dataclass, fields
 from typing import NamedTuple
 
-from ochewatch.score import BULL, Bed, Score
+from leagueling_darts_autoscore.score import BULL, Bed, Score
 
 SEGMENTS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
 """The Segments clockwise from the top of the board."""

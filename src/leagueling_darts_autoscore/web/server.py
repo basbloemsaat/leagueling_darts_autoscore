@@ -23,7 +23,7 @@ password.
     POST   /api/admin/password              change the password       (admin)
 
 Requests that change something must send JSON and must not come from
-another site (see ``ochewatch.web.base``); together with a SameSite=Strict
+another site (see ``leagueling_darts_autoscore.web.base``); together with a SameSite=Strict
 cookie that stops other web pages from making changes on an admin's behalf.
 """
 
@@ -40,19 +40,19 @@ from typing import Any
 
 import cv2
 
-from ochewatch.calibration import CalibrationError, Pixel
-from ochewatch.camera import list_devices
-from ochewatch.engine import Engine, EngineError, NotFound
-from ochewatch.recording import write_tar
-from ochewatch.settings import CAMERA_SLOTS, RESOLUTIONS, Settings, SettingsError, format_resolution
-from ochewatch.web.auth import SESSION_TTL, Admin, AuthError, TooManyAttempts
-from ochewatch.web.base import BaseHandler, HTTPError, Route, is_local_host
+from leagueling_darts_autoscore.calibration import CalibrationError, Pixel
+from leagueling_darts_autoscore.camera import list_devices
+from leagueling_darts_autoscore.engine import Engine, EngineError, NotFound
+from leagueling_darts_autoscore.recording import write_tar
+from leagueling_darts_autoscore.settings import CAMERA_SLOTS, RESOLUTIONS, Settings, SettingsError, format_resolution
+from leagueling_darts_autoscore.web.auth import SESSION_TTL, Admin, AuthError, TooManyAttempts
+from leagueling_darts_autoscore.web.base import BaseHandler, HTTPError, Route, is_local_host
 
 __all__ = ["Handler", "WebServer", "is_local_host", "make_server"]
 
 log = logging.getLogger(__name__)
 
-COOKIE = "ochewatch_session"
+COOKIE = "leagueling_darts_autoscore_session"
 PREVIEW_WIDTH = 640
 
 ROUTES: list[Route] = [
@@ -190,7 +190,7 @@ class Handler(BaseHandler):
         path = self.server.engine.recording_path(name)
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "application/x-tar")
-        self.send_header("Content-Disposition", f'attachment; filename="ochewatch-{path.name}.tar"')
+        self.send_header("Content-Disposition", f'attachment; filename="leagueling_darts_autoscore-{path.name}.tar"')
         self.send_header("Connection", "close")  # the length isn't known up front
         self.end_headers()
         self.close_connection = True

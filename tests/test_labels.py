@@ -5,10 +5,10 @@ import pytest
 from conftest import write_recording
 from test_calibration import VIEW, project, seen
 
-from ochewatch.calibration import CALIBRATION_POINTS
-from ochewatch.change import ChangeKind
-from ochewatch.geometry import position_of
-from ochewatch.labels import (
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS
+from leagueling_darts_autoscore.change import ChangeKind
+from leagueling_darts_autoscore.geometry import position_of
+from leagueling_darts_autoscore.labels import (
     HIDDEN,
     CalibrationLabel,
     ChangeLabel,
@@ -23,8 +23,8 @@ from ochewatch.labels import (
     save,
     summary,
 )
-from ochewatch.recording import RecordingError
-from ochewatch.score import Bed, Score
+from leagueling_darts_autoscore.recording import RecordingError
+from leagueling_darts_autoscore.score import Bed, Score
 
 T20 = Score(20, Bed.TREBLE)
 CHANGES = [("throw", 0.5, 0.75), ("throw", 1.3, 1.6), ("takeout", 2.0, 2.4)]

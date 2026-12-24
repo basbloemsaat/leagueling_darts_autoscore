@@ -8,10 +8,10 @@ from test_calibration import VIEW, project, seen
 from test_labels import CHANGES
 from test_web import Client
 
-from ochewatch.cli import main
-from ochewatch.geometry import position_of
-from ochewatch.score import Bed, Score
-from ochewatch.web.labeler import difference_image, make_label_server
+from leagueling_darts_autoscore.cli import main
+from leagueling_darts_autoscore.geometry import position_of
+from leagueling_darts_autoscore.score import Bed, Score
+from leagueling_darts_autoscore.web.labeler import difference_image, make_label_server
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def decode(body):
 
 def test_page(client):
     status, headers, body = client.request("GET", "/")
-    assert status == 200 and b"<title>ochewatch labeling</title>" in body
+    assert status == 200 and b"<title>leagueling darts autoscore labeling</title>" in body
 
 
 def test_lists_recordings_with_their_progress(client, tmp_path):

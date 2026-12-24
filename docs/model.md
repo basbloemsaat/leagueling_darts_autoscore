@@ -8,13 +8,13 @@ The model is a YOLO11n pose model, exported to ONNX and run with ONNX Runtime on
 
 ```sh
 # 1. Make a dataset from labeled Recordings, keeping some Recordings apart to validate on.
-uv run ochewatch dataset ~/ochewatch-dataset ~/ochewatch-recordings --val 'board7-*'
+uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board7-*'
 
 # 2. Train. The first time, this downloads PyTorch and the pretrained YOLO11n pose model.
-uv run --group train ochewatch train ~/ochewatch-dataset --out ~/ochewatch-model
+uv run --group train leagueling_darts_autoscore train ~/leagueling_darts_autoscore-dataset --out ~/leagueling_darts_autoscore-model
 
 # 3. Measure it against labeled Recordings it wasn't trained on.
-uv run ochewatch check-model ~/ochewatch-model/keypoints.onnx ~/ochewatch-recordings/board7-*
+uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board7-*
 ```
 
 Training runs on the fastest device there is: a CUDA GPU, or `--device mps` on an Apple Silicon Mac; on a CPU it's much slower. `--epochs`, `--imgsz` and `--batch` are passed on to Ultralytics; `--imgsz` is the width of the images the model sees (default 640, so a 1280×720 frame is seen at half size). Everything Ultralytics writes, including its plots and the PyTorch weights, is in `<out>/training/`; the model the engine uses is `<out>/keypoints.onnx`.
@@ -23,18 +23,18 @@ For a fair measure, validate on Recordings of boards and lighting that aren't in
 
 ## What goes into a dataset
 
-Each image is one camera's frame just after a labeled Throw or Takeout, with every dart tip in the board and every Calibration point that can be seen. Anything visible that isn't labeled teaches the model that it isn't there, so `ochewatch dataset` only uses an image when everything in it is known:
+Each image is one camera's frame just after a labeled Throw or Takeout, with every dart tip in the board and every Calibration point that can be seen. Anything visible that isn't labeled teaches the model that it isn't there, so `leagueling_darts_autoscore dataset` only uses an image when everything in it is known:
 
 - The darts in the board are the Throws since the last Takeout. Frames are skipped from the start of a Recording until its first labeled Takeout (there may have been darts in the board already), and from any detected change that hasn't been labeled until the next labeled Takeout.
 - After a change of lighting or camera position, the earlier darts' tips may have moved in the image, so frames are skipped until the next Takeout.
 - A camera's image is skipped while a dart's tip hasn't been labeled in it (a tip labeled hidden is fine), and when the camera has no Calibration that applies, as in the labeling tool, but not across a change of lighting or camera position.
 
-So label every change from a Takeout onwards, and recalibrate after a camera moves. `ochewatch dataset` prints how many images it got from each Recording.
+So label every change from a Takeout onwards, and recalibrate after a camera moves. `leagueling_darts_autoscore dataset` prints how many images it got from each Recording.
 
 The dataset is a directory in the form Ultralytics reads:
 
 ```
-ochewatch-dataset/
+leagueling_darts_autoscore-dataset/
   data.yaml                        classes and keypoint shape, for Ultralytics
   dataset.json                     what went in: Recordings, images, tips, Calibration points
   images/train/board3-20261220-213000_cam1_000017.jpg
@@ -63,13 +63,13 @@ A tip counts as found if the model is at least 50% sure of a tip within half a b
 
 The engine looks for the model in this order:
 
-1. `--model FILE` given to `ochewatch run`;
-2. `keypoints.onnx` in the data directory (`/var/lib/ochewatch` on an installed Board, see [setup.md](setup.md));
-3. `src/ochewatch/models/keypoints.onnx`, if one comes with ochewatch.
+1. `--model FILE` given to `leagueling_darts_autoscore run`;
+2. `keypoints.onnx` in the data directory (`/var/lib/leagueling_darts_autoscore` on an installed Board, see [setup.md](setup.md));
+3. `src/leagueling_darts_autoscore/models/keypoints.onnx`, if one comes with leagueling darts autoscore.
 
 ```sh
-scp ~/ochewatch-model/keypoints.onnx board3:/tmp/
-ssh board3 'sudo cp /tmp/keypoints.onnx /var/lib/ochewatch/ && sudo systemctl restart ochewatch'
+scp ~/leagueling_darts_autoscore-model/keypoints.onnx board3:/tmp/
+ssh board3 'sudo cp /tmp/keypoints.onnx /var/lib/leagueling_darts_autoscore/ && sudo systemctl restart leagueling_darts_autoscore'
 ```
 
 Without a model, the engine runs as before, and cameras can only be calibrated by hand in the web interface.

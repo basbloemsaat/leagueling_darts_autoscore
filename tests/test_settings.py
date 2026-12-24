@@ -1,6 +1,6 @@
 import pytest
 
-from ochewatch.settings import Settings, SettingsError, load, save
+from leagueling_darts_autoscore.settings import Settings, SettingsError, load, save
 
 
 def test_defaults():

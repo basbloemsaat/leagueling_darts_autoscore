@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from ochewatch.web import auth
-from ochewatch.web.auth import Admin, AuthError, hash_password, verify_password
+from leagueling_darts_autoscore.web import auth
+from leagueling_darts_autoscore.web.auth import Admin, AuthError, hash_password, verify_password
 
 
 @pytest.fixture(autouse=True)

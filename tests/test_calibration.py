@@ -3,10 +3,10 @@ import math
 import numpy as np
 import pytest
 
-from ochewatch import synthetic
-from ochewatch.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, point_name
-from ochewatch.geometry import STANDARD, score_at
-from ochewatch.score import Bed
+from leagueling_darts_autoscore import synthetic
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, point_name
+from leagueling_darts_autoscore.geometry import STANDARD, score_at
+from leagueling_darts_autoscore.score import Bed
 
 # A camera looking at the board from the lower left, as a homography from the
 # board plane (mm, y up) to a 1280x720 image (pixels, y down).
@@ -107,7 +107,7 @@ def test_scores_darts_on_the_synthetic_board():
 
 
 def test_fit_leaves_out_points_that_dont_agree():
-    from ochewatch.calibration import fit
+    from leagueling_darts_autoscore.calibration import fit
 
     points = seen()
     points[3] = (points[3][0] + 40, points[3][1])  # misplaced
@@ -121,7 +121,7 @@ def test_fit_leaves_out_points_that_dont_agree():
 
 
 def test_fit_needs_enough_points_that_agree():
-    from ochewatch.calibration import fit
+    from leagueling_darts_autoscore.calibration import fit
 
     points = seen()
     with pytest.raises(CalibrationError, match="only 6 Calibration points found, 8 needed"):
@@ -132,7 +132,7 @@ def test_fit_needs_enough_points_that_agree():
 
 
 def test_fit_refuses_a_mirrored_board():
-    from ochewatch.calibration import fit
+    from leagueling_darts_autoscore.calibration import fit
 
     mirrored = [(1280 - x, y) for x, y in seen()]
     with pytest.raises(CalibrationError, match="mirrored"):

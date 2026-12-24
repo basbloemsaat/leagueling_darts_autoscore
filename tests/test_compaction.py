@@ -5,11 +5,11 @@ import pytest
 from conftest import write_recording
 from test_calibration import seen
 
-from ochewatch.change import ChangeDetector
-from ochewatch.cli import main
-from ochewatch.compaction import Cancelled, Compactor, _keep_of, compact
-from ochewatch.labels import LabelError, RecordingLabels, read_detected_changes, read_frame_index
-from ochewatch.recording import RecordingError, read_frames
+from leagueling_darts_autoscore.change import ChangeDetector
+from leagueling_darts_autoscore.cli import main
+from leagueling_darts_autoscore.compaction import Cancelled, Compactor, _keep_of, compact
+from leagueling_darts_autoscore.labels import LabelError, RecordingLabels, read_detected_changes, read_frame_index
+from leagueling_darts_autoscore.recording import RecordingError, read_frames
 
 # 30 frames, 0.25 s apart; camera 1 shows a dart from frame 15 on. So there
 # are two runs of frames that are the same: 1-14 and 15-30.

@@ -7,9 +7,9 @@
 Download Recordings from the engine's web interface and unpack them into one directory:
 
 ```sh
-mkdir -p ~/ochewatch-recordings && cd ~/ochewatch-recordings
-tar xf ~/Downloads/ochewatch-board3-20261220-213000.tar
-uv run --project <path to ochewatch> ochewatch label ~/ochewatch-recordings
+mkdir -p ~/leagueling_darts_autoscore-recordings && cd ~/leagueling_darts_autoscore-recordings
+tar xf ~/Downloads/leagueling_darts_autoscore-board3-20261220-213000.tar
+uv run --project <path to leagueling_darts_autoscore> leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings
 ```
 
 Then open <http://localhost:8081/>. Pick a Recording at the top. Recordings unpacked while the tool is running show up when the page is reloaded. Labels are saved as you go, in `labels.json` inside each Recording's directory, so keep that directory together: the Recording and its Labels are one unit from now on.
@@ -21,7 +21,7 @@ Recordings can be [compacted](recording-format.md#compacting) before or after la
 To see how far labeling has got (and how close to the ~5,000 Throws of roadmap step 4):
 
 ```sh
-uv run ochewatch label --summary ~/ochewatch-recordings
+uv run leagueling_darts_autoscore label --summary ~/leagueling_darts_autoscore-recordings
 ```
 
 ## Calibrating

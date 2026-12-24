@@ -2,8 +2,8 @@ import math
 
 import pytest
 
-from ochewatch import BULL, STANDARD, Bed, BoardDimensions, Position, Score, position_of, score_at
-from ochewatch.geometry import SEGMENTS, segment_at
+from leagueling_darts_autoscore import BULL, STANDARD, Bed, BoardDimensions, Position, Score, position_of, score_at
+from leagueling_darts_autoscore.geometry import SEGMENTS, segment_at
 
 
 def polar(radius, degrees_clockwise_from_top):

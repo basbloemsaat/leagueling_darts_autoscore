@@ -31,8 +31,8 @@ from typing import Any
 
 import tomli_w
 
-from ochewatch._parsing import is_int
-from ochewatch.report import DEFAULT_URL, ConfigError, ReporterConfig
+from leagueling_darts_autoscore._parsing import is_int
+from leagueling_darts_autoscore.report import DEFAULT_URL, ConfigError, ReporterConfig
 
 CAMERA_SLOTS = 3
 """Cameras in the reference rig (ADR 0001). A slot may be left empty."""
@@ -60,9 +60,9 @@ class Settings:
     cameras: tuple[str, ...] = ("",) * CAMERA_SLOTS
     """The device for each camera slot, or "" for none."""
     compact_recordings: bool = True
-    """Compact each Recording when it stops (see ``ochewatch.compaction``)."""
+    """Compact each Recording when it stops (see ``leagueling_darts_autoscore.compaction``)."""
     calibrate_automatically: bool = True
-    """Calibrate the cameras with the keypoint model (see ``ochewatch.calibrator``);
+    """Calibrate the cameras with the keypoint model (see ``leagueling_darts_autoscore.calibrator``);
     if not, only by hand."""
 
     def __post_init__(self) -> None:
@@ -176,7 +176,7 @@ def load(path: Path) -> Settings:
 def save(path: Path, settings: Settings) -> None:
     """Writes ``settings`` to ``path`` atomically, so a crash never leaves half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = "# ochewatch settings. Normally changed through the web interface.\n\n"
+    text = "# leagueling darts autoscore settings. Normally changed through the web interface.\n\n"
     text += tomli_w.dumps(settings.to_dict())
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
     try:

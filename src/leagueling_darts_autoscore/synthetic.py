@@ -16,9 +16,9 @@ import time
 import cv2
 import numpy as np
 
-from ochewatch.camera import ThreadedCamera
-from ochewatch.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, position_of
-from ochewatch.score import BULL, Bed, Score
+from leagueling_darts_autoscore.camera import ThreadedCamera
+from leagueling_darts_autoscore.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, position_of
+from leagueling_darts_autoscore.score import BULL, Bed, Score
 
 FPS = 15
 CYCLE = 15.0

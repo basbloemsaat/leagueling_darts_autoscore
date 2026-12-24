@@ -4,7 +4,7 @@ import pytest
 from conftest import write_recording
 from test_calibration import seen
 
-from ochewatch.dataset import (
+from leagueling_darts_autoscore.dataset import (
     Annotation,
     DatasetError,
     annotations,
@@ -13,7 +13,7 @@ from ochewatch.dataset import (
     validation_split,
     write_dataset,
 )
-from ochewatch.labels import HIDDEN, RecordingLabels
+from leagueling_darts_autoscore.labels import HIDDEN, RecordingLabels
 
 # Detected: throws at frames 3-4 and 6-8, a Takeout at 9-11 (see test_labels).
 CHANGES = [("throw", 0.5, 0.75), ("throw", 1.3, 1.6), ("takeout", 2.0, 2.4)]

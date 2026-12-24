@@ -24,8 +24,8 @@ from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from ochewatch._parsing import listen_address
-from ochewatch.throw import Throw
+from leagueling_darts_autoscore._parsing import listen_address
+from leagueling_darts_autoscore.throw import Throw
 
 _PATH = re.compile(r"^/score/(\d+)/?$")
 
@@ -163,7 +163,7 @@ def _format_throw(throw: Throw) -> str:
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
-    server_version = "ochewatch-test-scorekeeper"
+    server_version = "leagueling_darts_autoscore-test-scorekeeper"
 
     def do_POST(self) -> None:
         sk = self.server.scorekeeper
@@ -260,7 +260,7 @@ def _positive(text: str) -> int:
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="test-scorekeeper",
-        description="Test Scorekeeper: receives Throws from ochewatch and prints them.",
+        description="Test Scorekeeper: receives Throws from leagueling darts autoscore and prints them.",
     )
     parser.add_argument(
         "--listen", type=listen_address, default=("127.0.0.1", 12345), metavar="HOST:PORT",

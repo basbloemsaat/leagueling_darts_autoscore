@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from ochewatch import Throw
+from leagueling_darts_autoscore import Throw
 
 
 class Mock:
@@ -89,14 +89,14 @@ class FakeCamera:
         self.lock = threading.Lock()
 
     def latest(self):
-        from ochewatch.camera import Frame
+        from leagueling_darts_autoscore.camera import Frame
 
         with self.lock:
             self.number += 1
             return Frame(self.image, time.monotonic(), self.number)
 
     def status(self):
-        from ochewatch.camera import CameraState, CameraStatus
+        from leagueling_darts_autoscore.camera import CameraState, CameraStatus
 
         h, w = self.image.shape[:2]
         return CameraStatus(self.device, CameraState.STOPPED if self.closed else CameraState.RUNNING, w, h, 30.0)
@@ -133,8 +133,8 @@ def wait_for(condition, timeout=5.0):
 
 @pytest.fixture
 def engine(tmp_path):
-    from ochewatch.engine import Engine
-    from ochewatch.settings import Settings
+    from leagueling_darts_autoscore.engine import Engine
+    from leagueling_darts_autoscore.settings import Settings
 
     cameras = FakeCameras()
     settings = Settings(board_number=5, cameras=("cam-a", "cam-b", ""))
@@ -183,7 +183,8 @@ def write_recording(directory, frames=12, slots=(True, True, False), changes=(),
                                 for p in slots]}) + "\n"
         for kind, before, after in changes))
     (directory / "recording.json").write_text(json.dumps({
-        "format": 1, "ochewatch_version": "0.1.0", "board_number": 3, "resolution": f"{width}x{height}",
+        "format": 1, "leagueling_darts_autoscore_version": "0.1.0", "board_number": 3,
+        "resolution": f"{width}x{height}",
         "cameras": ["a", "b", ""][:len(slots)], "fps": 4.0, "started": "2026-12-20T20:00:00.000Z",
         "stopped": "2026-12-20T20:00:03.000Z", "frames": frames, "dropped": 0, "bytes": 0, "stop_reason": "stopped",
     }))

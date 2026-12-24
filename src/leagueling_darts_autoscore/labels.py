@@ -1,5 +1,5 @@
 """Labels: a person's record of what really happened in a Recording, made with
-``ochewatch label`` for training (roadmap step 5) and for measuring accuracy
+``leagueling_darts_autoscore label`` for training (roadmap step 5) and for measuring accuracy
 (step 7). The file format is described in ``docs/labeling.md``.
 
 For every change the engine detected while recording, and for any it missed,
@@ -28,12 +28,12 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
-from ochewatch._parsing import is_int
-from ochewatch.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Pixel
-from ochewatch.change import ChangeKind
-from ochewatch.geometry import score_at
-from ochewatch.recording import CHANGES, FRAMES, RecordingError, frame_path, list_recordings, read_info
-from ochewatch.score import Bed, Score, ScoreError
+from leagueling_darts_autoscore._parsing import is_int
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Pixel
+from leagueling_darts_autoscore.change import ChangeKind
+from leagueling_darts_autoscore.geometry import score_at
+from leagueling_darts_autoscore.recording import CHANGES, FRAMES, RecordingError, frame_path, list_recordings, read_info
+from leagueling_darts_autoscore.score import Bed, Score, ScoreError
 
 FORMAT = 1
 LABELS = "labels.json"
@@ -151,7 +151,7 @@ class CalibrationLabel:
 
     frame: int
     points: tuple[Pixel | None, ...]
-    """One per Calibration point (see ``ochewatch.calibration``); None where it can't be seen."""
+    """One per Calibration point (see ``leagueling_darts_autoscore.calibration``); None where it can't be seen."""
 
     def __post_init__(self) -> None:
         if not is_int(self.frame) or self.frame < 1:
@@ -237,7 +237,8 @@ class Labels:
     def from_json(cls, data: Any, slots: int) -> Labels:
         data = _object(data, "Labels")
         if data.get("format") != FORMAT:
-            raise LabelError(f"unknown Labels format {data.get('format')!r}; this ochewatch reads format {FORMAT}")
+            raise LabelError(f"unknown Labels format {data.get('format')!r}; "
+                             f"this leagueling darts autoscore reads format {FORMAT}")
         complete = data.get("complete", False)
         if not isinstance(complete, bool):
             raise LabelError("complete must be true or false")

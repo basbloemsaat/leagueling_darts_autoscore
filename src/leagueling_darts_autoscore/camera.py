@@ -7,7 +7,7 @@ A camera device is one of:
 - a V4L2 device such as ``/dev/v4l/by-path/...-video-index0`` or ``/dev/video0``;
 - a video file, played in a loop at its own frame rate (for trying out footage);
 - ``synthetic``: a made-up board with darts landing on it, for development
-  without cameras (see ``ochewatch.synthetic``).
+  without cameras (see ``leagueling_darts_autoscore.synthetic``).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import NamedTuple, Protocol
 import cv2
 import numpy as np
 
-from ochewatch.settings import SYNTHETIC_DEVICE
+from leagueling_darts_autoscore.settings import SYNTHETIC_DEVICE
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +229,7 @@ def check_device(path: str) -> None:
     if not os.path.exists(path):
         raise OSError("not connected")
     if not os.access(path, os.R_OK | os.W_OK):
-        raise OSError("permission denied: add the user running ochewatch to the 'video' group")
+        raise OSError("permission denied: add the user running leagueling darts autoscore to the 'video' group")
 
 
 def open_camera(device: str, resolution: tuple[int, int]) -> Camera | None:
@@ -237,7 +237,7 @@ def open_camera(device: str, resolution: tuple[int, int]) -> Camera | None:
     if not device:
         return None
     if device == SYNTHETIC_DEVICE or device.startswith(SYNTHETIC_DEVICE + ":"):
-        from ochewatch.synthetic import SyntheticCamera
+        from leagueling_darts_autoscore.synthetic import SyntheticCamera
 
         return SyntheticCamera(device, resolution)
     return OpenCVCamera(device, resolution)

@@ -7,8 +7,8 @@ from urllib.error import HTTPError
 
 import pytest
 
-from ochewatch import Bed, Reporter, ReporterConfig, ReportStats, Score, Throw
-from ochewatch.test_scorekeeper import (
+from leagueling_darts_autoscore import Bed, Reporter, ReporterConfig, ReportStats, Score, Throw
+from leagueling_darts_autoscore.test_scorekeeper import (
     Duplicate,
     FirstSeenAt,
     Gap,

@@ -12,9 +12,9 @@ import numpy as np
 import pytest
 from conftest import wait_for
 
-from ochewatch.web import auth
-from ochewatch.web import server as web
-from ochewatch.web.auth import Admin
+from leagueling_darts_autoscore.web import auth
+from leagueling_darts_autoscore.web import server as web
+from leagueling_darts_autoscore.web.auth import Admin
 
 
 class Client:
@@ -61,7 +61,7 @@ def test_page(client):
     status, headers, body = client.request("GET", "/")
     assert status == 200
     assert headers["Content-Type"] == "text/html; charset=utf-8"
-    assert b"<title>ochewatch</title>" in body
+    assert b"<title>leagueling darts autoscore</title>" in body
 
 
 def test_status_is_public(client):
@@ -213,7 +213,7 @@ def test_recordings(client):
     assert stranger.request("GET", f"/api/recordings/{name}.tar")[0] == 401
     status, headers, body = client.request("GET", f"/api/recordings/{name}.tar")
     assert status == 200
-    assert headers["Content-Disposition"] == f'attachment; filename="ochewatch-{name}.tar"'
+    assert headers["Content-Disposition"] == f'attachment; filename="leagueling_darts_autoscore-{name}.tar"'
     with tarfile.open(fileobj=io.BytesIO(body)) as tar:
         assert f"{name}/recording.json" in tar.getnames()
 

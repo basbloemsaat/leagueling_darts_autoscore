@@ -1,4 +1,4 @@
-"""Plumbing shared by ochewatch's web servers: routing, JSON, and the checks
+"""Plumbing shared by leagueling darts autoscore's web servers: routing, JSON, and the checks
 that stop other web pages from using them.
 
 Requests that change something must send JSON (if they have a body) and
@@ -40,7 +40,7 @@ class BaseHandler(BaseHTTPRequestHandler):
     """Dispatches each request to the first of ``routes`` that matches it."""
 
     routes: ClassVar[list[Route]] = []
-    server_version = "ochewatch"
+    server_version = "leagueling_darts_autoscore"
     protocol_version = "HTTP/1.1"
 
     def do_GET(self) -> None:
@@ -101,12 +101,14 @@ class BaseHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, status)
                 return
             log.exception("%s %s failed", method, self.path)
-            self._send_json({"error": "internal error, see the ochewatch log"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            self._send_json({"error": "internal error, see the leagueling darts autoscore log"},
+                            HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _check_host(self) -> None:
         host = self.headers.get("Host")
         if host and not is_local_host(host):
-            raise HTTPError(HTTPStatus.FORBIDDEN, "open ochewatch by the computer's IP address or its local name")
+            raise HTTPError(HTTPStatus.FORBIDDEN,
+                            "open leagueling darts autoscore by the computer's IP address or its local name")
 
     def _check_same_origin(self) -> None:
         origin = self.headers.get("Origin")
@@ -150,7 +152,7 @@ class BaseHandler(BaseHTTPRequestHandler):
         self._send(json.dumps(data).encode(), "application/json", status, headers)
 
     def _send_page(self, name: str) -> None:
-        html = files("ochewatch.web").joinpath(name).read_bytes()
+        html = files("leagueling_darts_autoscore.web").joinpath(name).read_bytes()
         self._send(html, "text/html; charset=utf-8")
 
     def log_message(self, format: str, *args: object) -> None:

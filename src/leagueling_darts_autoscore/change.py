@@ -28,7 +28,7 @@ from enum import StrEnum
 import cv2
 import numpy as np
 
-from ochewatch.camera import FrameSet
+from leagueling_darts_autoscore.camera import FrameSet
 
 _EPSILON = 1e-6
 _OPEN_KERNEL = np.ones((3, 3), np.uint8)

@@ -41,10 +41,10 @@ from typing import Any
 import cv2
 import numpy as np
 
-from ochewatch.change import DetectorConfig, difference, prepare
-from ochewatch.labels import FrameInfo, load, read_detected_changes, read_frame_index
-from ochewatch.recording import FRAMES, RecordingError, frame_path, read_info, write_metadata
-from ochewatch.throw import format_timestamp
+from leagueling_darts_autoscore.change import DetectorConfig, difference, prepare
+from leagueling_darts_autoscore.labels import FrameInfo, load, read_detected_changes, read_frame_index
+from leagueling_darts_autoscore.recording import FRAMES, RecordingError, frame_path, read_info, write_metadata
+from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
 
