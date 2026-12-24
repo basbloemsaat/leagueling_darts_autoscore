@@ -34,7 +34,7 @@ To install leagueling darts autoscore on a Board's computer, so it starts by its
 
 Settings, the admin password, Calibrations and Recordings are kept in `~/.local/share/leagueling_darts_autoscore` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
 
-leagueling darts autoscore doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Given a keypoint model, it calibrates its cameras automatically, and draws the board's lines over each camera's image so you can check; without one, cameras are calibrated by hand in the web interface (see [docs/model.md](docs/model.md#automatic-calibration)).
+leagueling darts autoscore doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Recording starts by itself with the engine, in Recordings of at most 30 minutes, unless that's switched off in the settings. Given a keypoint model, it calibrates its cameras automatically, and draws the board's lines over each camera's image so you can check; without one, cameras are calibrated by hand in the web interface (see [docs/model.md](docs/model.md#automatic-calibration)).
 
 ## Labeling
 

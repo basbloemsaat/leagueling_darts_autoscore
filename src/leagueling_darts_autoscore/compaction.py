@@ -30,7 +30,6 @@ import os
 import queue
 import re
 import sys
-import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -43,7 +42,14 @@ import numpy as np
 
 from leagueling_darts_autoscore.change import DetectorConfig, difference, prepare
 from leagueling_darts_autoscore.labels import FrameInfo, load, read_detected_changes, read_frame_index
-from leagueling_darts_autoscore.recording import FRAMES, RecordingError, frame_path, read_info, write_metadata
+from leagueling_darts_autoscore.recording import (
+    FRAMES,
+    RecordingError,
+    frame_path,
+    read_info,
+    write_lines,
+    write_metadata,
+)
 from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
@@ -120,7 +126,7 @@ def compact(
 
     # frames.jsonl first: if this is interrupted, there are only JPEGs left
     # over that nothing refers to, and compacting again removes them.
-    _write_lines(directory / FRAMES, [e["_line"] for e in entries if e["frame"] in kept])
+    write_lines(directory / FRAMES, [e["_line"] for e in entries if e["frame"] in kept])
     result = CompactionResult(info.name, len(entries), len(kept), _remove_unreferenced(directory, slots, kept))
     metadata = read_info(directory).metadata
     previous = metadata.get("compacted") or {}
@@ -132,6 +138,7 @@ def compact(
         "keep": keep,
         "removed": previous.get("removed", 0) + result.removed,
     }
+    metadata.pop("to_compact", None)
     write_metadata(directory, metadata)
     log.info("compacted %s: kept %d of %d frames", info.name, result.kept, result.frames)
     return result
@@ -200,19 +207,6 @@ def _read_entries(directory: Path) -> list[dict[str, Any]]:
     return entries
 
 
-def _write_lines(path: Path, lines: list[str]) -> None:
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.writelines(lines)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, path)
-    except BaseException:
-        os.unlink(tmp)
-        raise
-
-
 def _remove_unreferenced(directory: Path, slots: int, kept: set[int]) -> int:
     freed = 0
     for slot in range(slots):
@@ -270,7 +264,7 @@ class Compactor:
         self._thread.join()
 
     def _run(self) -> None:
-        _lower_priority()
+        lower_priority()
         while (item := self._queue.get()) is not None and not self._stop.is_set():
             name, force = item
             try:
@@ -284,7 +278,7 @@ class Compactor:
                     self._pending.remove(name)
 
 
-def _lower_priority() -> None:
+def lower_priority() -> None:
     """Lowers the priority of the calling thread. On Linux, each thread has a
     priority of its own; elsewhere this would lower the whole process."""
     if not sys.platform.startswith("linux"):

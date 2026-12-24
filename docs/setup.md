@@ -56,7 +56,7 @@ Open `http://<computer>:8080/` from a phone or laptop on the same network, using
 4. Leave the **camera resolution** at 1280×720, the full resolution of the OV9732 cameras in Autodarts-compatible rigs. Images are used at that resolution everywhere, so a lower one costs precision. Cameras are read 10 times a second: choose a lower resolution only if a camera stays well below 10 fps, which is shown under its image. After changing it, the cameras are calibrated afresh; a Calibration made by hand has to be made again.
 5. **Adjust the image** of each camera, with the lighting as it is during play and nobody in front of the board. Webcams keep adjusting exposure, white balance and focus by themselves, which makes the image change when nothing on the board did, and makes the cameras look different from each other. Under each camera, press **Adjust image**, wait until the image looks right, and press **Keep as it is now**. Then correct what's needed: the wires and a dart's point should be sharp, white areas shouldn't be washed out, and white should look the same in every camera. A shorter exposure with more light is better than a longer one, and one close to 100 ms leaves a camera too little time for 10 frames per second. What can be adjusted depends on the camera. Do this before making Recordings: cameras can't be adjusted while recording.
 6. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
-7. Leave **Compact Recordings when they stop** on, unless you need every recorded frame.
+7. Leave **Start recording automatically** on to collect footage without anyone looking after the Board: recording then starts whenever the computer is switched on. It doesn't start by itself while you're setting up, because cameras can't be changed or adjusted while recording. So when you're done, press **Start recording**, or restart the computer. If you want to change the cameras later, press **Stop recording** first; it then stays off until you start it, or until the next restart. Leave **Compact Recordings when they stop** on, too, unless you need every recorded frame.
 8. Check each camera's **Calibration**: the green lines over its image should follow the board's wires and rings. With a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), the cameras calibrate themselves; press **Calibrate now** after moving a camera. Without one, or if the lines are off, use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off if you want to keep that.
 
 Settings take effect straight away, without a restart.
@@ -69,7 +69,7 @@ journalctl -u leagueling_darts_autoscore -f          # follow the log
 sudo systemctl restart leagueling_darts_autoscore    # restart it
 ```
 
-Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/leagueling_darts_autoscore`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. When a Recording stops, leagueling darts autoscore compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
+Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/leagueling_darts_autoscore`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. If recording is automatic, it goes on once at least 3 GB is free. After 30 minutes, a new Recording takes over. When a Recording stops, leagueling darts autoscore compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
 
 **Forgotten admin password:** delete the password file and restart. The next person to open the web interface chooses a new one, so open it yourself right away.
 
@@ -80,7 +80,7 @@ sudo systemctl restart leagueling_darts_autoscore
 
 ## Updating
 
-Restarting stops a Recording in progress (what was recorded so far is kept), so update when the Board isn't recording:
+Restarting stops a Recording in progress (what was recorded so far is kept, and compacted after the restart), so update when nobody is playing:
 
 ```sh
 cd leagueling_darts_autoscore

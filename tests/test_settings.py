@@ -25,7 +25,7 @@ def test_round_trip_through_toml(tmp_path):
     text = path.read_text()
     assert "board_number = 7" in text
     assert 'resolution = "640x480"' in text
-    assert "[recordings]\ncompact = true" in text
+    assert "[recordings]\nautomatic = true\ncompact = true" in text
     off = Settings(compact_recordings=False)
     save(path, off)
     assert load(path) == off
@@ -55,6 +55,7 @@ def test_device_names_are_trimmed():
         {"board_number": True},
         {"board_number": 10000},
         {"recordings": {"compact": "yes"}},
+        {"recordings": {"automatic": 1}},
         {"recordings": {"compress": True}},
         {"scorekeeper": {"url": "https://league.example/score"}},
         {"scorekeeper": {"url": 5}},
@@ -112,3 +113,11 @@ def test_camera_adjustments(tmp_path):
     for bad in ("bright", {device: 5}, {device: {"zoom": 3}}, {device: {"focus": 1.5}}, {device: {"focus": True}}):
         with pytest.raises(SettingsError):
             Settings.from_dict({"cameras": {"adjustments": bad}})
+
+
+def test_automatic_recording_can_be_switched_off(tmp_path):
+    assert Settings().record_automatically is True
+    assert Settings.from_dict({"recordings": {"compact": True}}).record_automatically is True  # from before it existed
+    path = tmp_path / "settings.toml"
+    save(path, Settings(record_automatically=False))
+    assert load(path).record_automatically is False

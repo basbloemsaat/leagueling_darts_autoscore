@@ -3,8 +3,14 @@
 A processing thread takes a FrameSet from the cameras ``PROCESSING_FPS``
 times a second, runs change detection on it and offers it to the Calibrator
 and the current Recording. Settings can be changed while it runs; cameras are
-only reopened if their own settings changed. When a Recording stops, it's
-compacted in the background, unless that's switched off in the settings.
+only reopened if their own settings changed.
+
+Recording starts by itself with the engine, unless that's switched off in the
+settings, so a Board nobody looks after still collects footage. Once a
+Recording is ``MAX_RECORDING`` long, a new one takes over without missing a
+frame. When a Recording stops, it's finished and compacted in the background,
+unless compacting is switched off. What was left behind when the engine last
+stopped, by a power cut say, is finished and compacted when it starts.
 """
 
 from __future__ import annotations
@@ -33,16 +39,20 @@ from leagueling_darts_autoscore.change import (
     DetectorConfig,
     DetectorState,
 )
-from leagueling_darts_autoscore.compaction import Compactor
+from leagueling_darts_autoscore.compaction import Compactor, lower_priority
 from leagueling_darts_autoscore.controls import Control
 from leagueling_darts_autoscore.keypoints import find_model, load_model
 from leagueling_darts_autoscore.recording import (
+    MAXIMUM_LENGTH,
     Recorder,
     RecordingError,
     RecordingInfo,
     delete,
     find,
+    finish_interrupted,
+    left_behind,
     list_recordings,
+    mark_to_compact,
 )
 from leagueling_darts_autoscore.settings import (
     CAMERA_SLOTS,
@@ -62,6 +72,20 @@ STALE_FRAME = 1.0
 RECENT_CHANGES = 20
 ADJUST_TIME = 1.5
 """Seconds an image may take to settle after a camera was adjusted. Changes aren't detected meanwhile."""
+
+MAX_RECORDING = 30 * 60.0
+"""Seconds after which a new Recording takes over."""
+EMPTY_BOARD_WINDOW = 2 * 60.0
+"""In this many seconds before that, it already does when the board is empty.
+Otherwise the new Recording starts with darts in the board that it doesn't
+show landing, and nothing in it can be used for training until they're out."""
+EMPTY_BOARD_TIME = 1.0
+"""Seconds since a Takeout before a new Recording takes over, so the frames after it are in the same Recording."""
+AUTOMATIC_RETRY = 60.0
+"""Seconds before trying again to start recording automatically, if it failed or stopped by itself."""
+AUTOMATIC_FREE_BYTES = 3 << 30
+"""Recording only starts automatically with this much disk space free: enough
+for a full Recording before it's compacted, and what must stay free."""
 
 CameraFactory = Callable[[str, tuple[int, int]], Camera | None]
 
@@ -132,6 +156,21 @@ class Engine:
         self._adjusted_at: float | None = None
         """When a camera was last adjusted, until its image has settled."""
         self._recorder: Recorder | None = None
+        self._recording_since = 0.0
+        """When the current Recording started; this and the next three are ``time.monotonic()``."""
+        self._start_recording_at: float | None = None
+        """From when to start recording automatically; None if it isn't needed."""
+        self._split_again_at = 0.0
+        """From when to try again to let a new Recording take over, after that failed."""
+        self._last_change: tuple[ChangeKind, float] | None = None
+        """The latest Change, and when it was over."""
+        self._finishing: list[Recorder] = []
+        """Recordings that have stopped, but are still being written."""
+        self._finished = threading.Condition(self._lock)
+        """Notified when one is gone from ``_finishing``."""
+        self._interrupted: list[str] = []
+        """Recordings that were interrupted before the engine started, and are yet to be finished."""
+        self._cleaner: threading.Thread | None = None
         self._changes: deque[ChangeSummary] = deque(maxlen=RECENT_CHANGES)
         self._change_count = 0
         self._listeners: list[Callable[[Change], None]] = []
@@ -158,6 +197,9 @@ class Engine:
         self._calibrator.start()
         self._open_cameras(range(CAMERA_SLOTS))
         self._compactor = Compactor(self.recordings_dir, config=self._detector.config)
+        self._clean_up()
+        if self.settings.record_automatically and any(self.settings.cameras):
+            self._start_recording_at = time.monotonic()
         self._thread = threading.Thread(target=self._run, name="engine", daemon=True)
         self._thread.start()
 
@@ -165,6 +207,10 @@ class Engine:
         self._stop.set()
         if self._thread is not None:
             self._thread.join()
+        if self._cleaner is not None:
+            self._cleaner.join()
+        with self._finished:
+            self._finished.wait_for(lambda: not self._finishing)
         if self._compactor is not None:
             self._compactor.stop()
         self._calibrator.stop()
@@ -173,6 +219,7 @@ class Engine:
             cameras, self._cameras = self._cameras, [None] * CAMERA_SLOTS
         if recorder is not None:
             recorder.stop("leagueling darts autoscore stopped")
+            self._mark_to_compact(recorder.name)  # when the engine starts again
         for camera in cameras:
             if camera is not None:
                 camera.close()
@@ -334,13 +381,19 @@ class Engine:
             self._calibrator.need(range(CAMERA_SLOTS))
         self._calibrator.offer(frames, settings.cameras, settings.calibrate_automatically,
                                still=self._detector.state == DetectorState.STILL)
+        if recorder is None:
+            recorder = self._start_recording_automatically(frames, settings)
+        elif recorder.status().stopped:  # by itself: the disk is full, say
+            self._recording_stopped(recorder)
+            recorder = None
         if recorder is not None:
-            if recorder.status().stopped:
-                self._finish_recording(recorder)
-            else:
-                recorder.offer(frames)
-                if change is not None:
-                    recorder.add_change(change)
+            recorder.offer(frames)
+            if change is not None:
+                recorder.add_change(change)
+        if change is not None:
+            self._last_change = change.kind, frames.at
+        if recorder is not None and self._time_to_split(frames.at):
+            self._split_recording(recorder)
         if change is not None:
             with self._lock:
                 self._change_count += 1
@@ -383,53 +436,167 @@ class Engine:
     # Recordings
 
     def start_recording(self) -> str:
-        settings = self.settings
         with self._lock:
             if self._recorder is not None:
                 raise EngineError(f"already recording ({self._recorder.name})")
             if not any(self._cameras):
                 raise EngineError("there are no cameras to record")
-            started = datetime.now(UTC).astimezone()
-            name = f"board{settings.board_number}-{started:%Y%m%d-%H%M%S}"
-            try:
-                self._recorder = Recorder(
-                    self.recordings_dir,
-                    name,
-                    {
-                        "board_number": settings.board_number,
-                        "resolution": format_resolution(settings.resolution),
-                        "cameras": list(settings.cameras),
-                    },
-                    CAMERA_SLOTS,
-                )
-            except RecordingError as e:
-                raise EngineError(str(e)) from None
-        return name
+            self._recorder = self._new_recorder()
+            return self._recorder.name
+
+    def _new_recorder(self, first_frame: int = 1) -> Recorder:
+        """Starts a Recording. Called with the lock held."""
+        settings = self._settings
+        started = datetime.now(UTC).astimezone()
+        try:
+            recorder = Recorder(
+                self.recordings_dir,
+                f"board{settings.board_number}-{started:%Y%m%d-%H%M%S}",
+                {
+                    "board_number": settings.board_number,
+                    "resolution": format_resolution(settings.resolution),
+                    "cameras": list(settings.cameras),
+                },
+                CAMERA_SLOTS,
+                first_frame=first_frame,
+            )
+        except (RecordingError, OSError) as e:
+            raise EngineError(str(e)) from None
+        self._recording_since = time.monotonic()
+        self._start_recording_at = None
+        return recorder
 
     def stop_recording(self) -> RecordingInfo:
+        """Stops recording, until someone starts it or the engine is restarted."""
         with self._lock:
-            recorder = self._recorder
-        if recorder is None:
-            raise EngineError("not recording")
+            self._start_recording_at = None
+            recorder, self._recorder = self._recorder, None
+            if recorder is None:
+                raise EngineError("not recording")
+            self._finishing.append(recorder)
         self._finish_recording(recorder)
         return next(i for i in self.recordings() if i.name == recorder.name)
 
-    def _finish_recording(self, recorder: Recorder) -> None:
-        recorder.stop()
+    def _finish_recording(self, recorder: Recorder, reason: str = "stopped") -> None:
+        """Waits until a Recording in ``_finishing`` is written, and has it compacted."""
+        recorder.stop(reason)
+        # Before letting go of it, so it can't be downloaded or deleted in between.
+        if self._mark_to_compact(recorder.name) and self._compactor is not None:
+            self._compactor.submit(recorder.name)
+        with self._finished:
+            self._finishing.remove(recorder)
+            self._finished.notify_all()
+
+    def _mark_to_compact(self, name: str) -> bool:
+        """Whether a Recording that was just finished is to be compacted. If
+        so, that's noted, so it still happens if the engine stops first."""
+        if not self.settings.compact_recordings:
+            return False
+        try:
+            mark_to_compact(self.recordings_dir / name)
+        except (RecordingError, OSError) as e:
+            log.warning("can't note that %s is to be compacted: %s", name, e)
+        return True
+
+    def _clean_up(self) -> None:
+        """Finishes and compacts, in the background, what was left behind when
+        the engine last stopped. Called before anything is recorded."""
+        self._interrupted, to_compact = left_behind(self.recordings_dir)
+        if self.settings.compact_recordings and self._compactor is not None:
+            for name in to_compact:
+                self._compactor.submit(name)
+        if self._interrupted:
+            self._cleaner = threading.Thread(target=self._finish_interrupted, name="cleaner", daemon=True)
+            self._cleaner.start()
+
+    def _finish_interrupted(self) -> None:
+        lower_priority()
+        for name in list(self._interrupted):
+            try:
+                finished = finish_interrupted(self.recordings_dir / name, self._stop.is_set)
+            except Exception:  # noqa: BLE001 - one bad Recording mustn't stop the others being finished
+                log.exception("could not finish %s, which was interrupted", name)
+                finished = False
+            if finished and self._mark_to_compact(name) and self._compactor is not None:
+                self._compactor.submit(name)
+            with self._lock:
+                self._interrupted.remove(name)
+
+    def _finish_in_background(self, recorder: Recorder, reason: str = "stopped") -> None:
+        """So detecting changes and the next Recording aren't held up."""
+        threading.Thread(target=self._finish_recording, args=(recorder, reason),
+                         name=f"finish {recorder.name}", daemon=True).start()
+
+    def _start_recording_automatically(self, frames: FrameSet, settings: Settings) -> Recorder | None:
+        """Starts recording if that's due and there's something to record."""
+        with self._lock:
+            due = self._start_recording_at
+            if (due is None or frames.at < due or not settings.record_automatically or self._recorder is not None
+                    or not any(frames.frames)):
+                return None
+            try:
+                self.recordings_dir.mkdir(parents=True, exist_ok=True)
+                free = shutil.disk_usage(self.recordings_dir).free
+                if free < AUTOMATIC_FREE_BYTES:
+                    raise EngineError(f"not enough disk space: {free / 1e9:.1f} GB free")
+                self._recorder = self._new_recorder()
+            except (EngineError, OSError) as e:
+                log.warning("can't start recording automatically, trying again in %d seconds: %s", AUTOMATIC_RETRY, e)
+                self._start_recording_at = frames.at + AUTOMATIC_RETRY
+            return self._recorder
+
+    def _recording_stopped(self, recorder: Recorder) -> None:
+        """Finishes a Recording that stopped by itself. If recording is automatic, it starts again when it can."""
         with self._lock:
             if self._recorder is not recorder:
-                return  # another thread finished it
-            # Before letting go of it, so it can't be downloaded or deleted in between.
-            if self._settings.compact_recordings and self._compactor is not None:
-                self._compactor.submit(recorder.name)
+                return  # someone stopped it
             self._recorder = None
+            self._finishing.append(recorder)
+            if self._settings.record_automatically:
+                self._start_recording_at = time.monotonic() + AUTOMATIC_RETRY
+        self._finish_in_background(recorder)
+
+    def _time_to_split(self, now: float) -> bool:
+        length = now - self._recording_since
+        if length < MAX_RECORDING - EMPTY_BOARD_WINDOW or now < self._split_again_at:
+            return False
+        if length >= MAX_RECORDING:
+            return True
+        if self._last_change is None or self._detector.state != DetectorState.STILL:
+            return False
+        kind, at = self._last_change
+        return kind == ChangeKind.TAKEOUT and now - at >= EMPTY_BOARD_TIME
+
+    def _split_recording(self, recorder: Recorder) -> None:
+        """Lets a new Recording take over from ``recorder``, starting with the next frame."""
+        with self._lock:
+            if self._recorder is not recorder:
+                return  # someone stopped it
+            try:
+                self._recorder = self._new_recorder(recorder.next_frame)
+            except EngineError as e:  # better too long than missing frames
+                log.warning("can't start a new Recording, so %s goes on: %s", recorder.name, e)
+                self._split_again_at = time.monotonic() + 10
+                return
+            self._finishing.append(recorder)
+        self._finish_in_background(recorder, MAXIMUM_LENGTH)
+
+    def _check_not_recording(self, name: str, action: str) -> None:
+        with self._lock:
+            if self._recorder is not None and self._recorder.name == name:
+                raise EngineError(f"stop the Recording before {action} it")
+            if name in self._interrupted or any(r.name == name for r in self._finishing):
+                raise EngineError("the Recording is still being saved, try again in a moment")
+
+    def saving(self) -> list[str]:
+        """Recordings that have stopped, but aren't finished yet."""
+        with self._lock:
+            return [*self._interrupted, *(r.name for r in self._finishing)]
 
     def compact_recording(self, name: str) -> None:
         """Compacts a Recording in the background, also one that was interrupted."""
         with self._files_lock:
-            with self._lock:
-                if self._recorder is not None and self._recorder.name == name:
-                    raise EngineError("stop the Recording before compacting it")
+            self._check_not_recording(name, "compacting")
             if self._downloads[name]:
                 raise EngineError("the Recording is being downloaded; compact it once that's done")
             try:
@@ -450,9 +617,7 @@ class Engine:
         return list_recordings(self.recordings_dir)
 
     def recording_path(self, name: str) -> Path:
-        with self._lock:
-            if self._recorder is not None and self._recorder.name == name:
-                raise EngineError("stop the Recording before downloading it")
+        self._check_not_recording(name, "downloading")
         if name in self.compacting():
             raise EngineError("the Recording is being compacted; download it once that's done")
         try:
@@ -476,9 +641,7 @@ class Engine:
 
     def delete_recording(self, name: str) -> None:
         with self._files_lock:
-            with self._lock:
-                if self._recorder is not None and self._recorder.name == name:
-                    raise EngineError("stop the Recording before deleting it")
+            self._check_not_recording(name, "deleting")
             if name in self.compacting():
                 raise EngineError("the Recording is being compacted; delete it once that's done")
             if self._downloads[name]:
@@ -532,6 +695,7 @@ class Engine:
             "calibration": {"automatic": settings.calibrate_automatically, **self._calibrator.status()},
             "changes": [c.to_json() for c in changes],
             "recording": recording,
+            "saving": self.saving(),
             "compacting": self.compacting(),
             "disk_free": shutil.disk_usage(self.recordings_dir).free,
         }

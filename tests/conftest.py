@@ -148,7 +148,7 @@ def engine(tmp_path):
     from leagueling_darts_autoscore.settings import Settings
 
     cameras = FakeCameras()
-    settings = Settings(board_number=5, cameras=("cam-a", "cam-b", ""))
+    settings = Settings(board_number=5, cameras=("cam-a", "cam-b", ""), record_automatically=False)
     engine = Engine(settings, tmp_path / "data", tmp_path / "data" / "settings.toml", camera_factory=cameras)
     engine.fake_cameras = cameras
     engine.start()

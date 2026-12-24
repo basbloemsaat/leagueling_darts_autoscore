@@ -15,6 +15,8 @@ from leagueling_darts_autoscore.recording import (
     RecordingTar,
     delete,
     find,
+    finish_interrupted,
+    left_behind,
     list_recordings,
     read_frames,
     read_info,
@@ -176,3 +178,64 @@ def test_a_tar_isnt_finished_if_a_file_went_missing(tmp_path):
     with pytest.raises(OSError):
         tar.write(out)
     assert len(out.getvalue()) < tar.size
+
+
+def test_numbering_can_go_on_from_another_recording(tmp_path):
+    first = record(tmp_path, name="first", seconds=1)
+    first.stop()
+    second = record(tmp_path, name="second", seconds=1, first_frame=first.next_frame)
+    second.stop()
+    numbers = [[f.frames[0].number for f in read_frames(tmp_path / n)] for n in ("first", "second")]
+    assert numbers[0][0] == 1 and numbers[1][0] == numbers[0][-1] + 1
+    assert read_info(tmp_path / "second").metadata["frames"] == len(numbers[1])
+
+
+def interrupt(directory):
+    path = directory / "recording.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "stopped": None}))
+
+
+def test_an_interrupted_recording_is_finished(tmp_path):
+    directory = tmp_path / "rec"
+    write_recording(directory, changes=[("throw", 1.25, 1.75), ("throw", 2.0, 4.0)])  # frame 12 is at 2.75
+    interrupt(directory)
+    assert left_behind(tmp_path) == (["rec"], [])
+    # What a power cut does to what was written last:
+    (directory / "cam2" / "000009.jpg").write_bytes(b"")
+    image = directory / "cam1" / "000011.jpg"
+    image.write_bytes(image.read_bytes()[:-20])
+    (directory / "cam1" / "000012.jpg").unlink()
+    with open(directory / "frames.jsonl", "ab") as f:
+        f.write(b'{"frame": 13, "t": 3.0, "ti' + bytes(50))
+    with open(directory / "changes.jsonl", "ab") as f:
+        f.write(b'{"kind"')
+
+    assert finish_interrupted(directory, lambda: True) is False
+    assert not read_info(directory).complete
+    assert finish_interrupted(directory) is True
+    info = read_info(directory)
+    lines = [json.loads(line) for line in (directory / "frames.jsonl").read_text().splitlines()]
+    assert [line["frame"] for line in lines] == [1, 2, 3, 4, 5, 6, 7, 8, 10]
+    assert info.metadata["stopped"] == lines[-1]["time"]
+    assert info.metadata["frames"] == 9 and info.metadata["stop_reason"] == "interrupted"
+    assert len(list(read_frames(directory))) == 9
+    changes = [json.loads(line) for line in (directory / "changes.jsonl").read_text().splitlines()]
+    assert [c["t_after"] for c in changes] == [1.75]  # how the other one ended wasn't recorded
+    assert left_behind(tmp_path) == ([], [])
+
+
+def test_an_interrupted_recording_can_be_empty(tmp_path):
+    directory = tmp_path / "rec"
+    write_recording(directory, frames=0)
+    interrupt(directory)
+    (directory / "frames.jsonl").unlink()
+    finish_interrupted(directory)
+    info = read_info(directory)
+    assert info.complete and info.metadata["frames"] == 0 and list(read_frames(directory)) == []
+
+
+def test_a_recording_in_progress_isnt_finished(tmp_path):
+    recorder = record(tmp_path, seconds=1)
+    with pytest.raises(RecordingError, match="still being recorded"):
+        finish_interrupted(tmp_path / "board1-test")
+    assert recorder.stop().frames == 4 and read_info(tmp_path / "board1-test").metadata["stop_reason"] == "stopped"

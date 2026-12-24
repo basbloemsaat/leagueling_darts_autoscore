@@ -16,6 +16,7 @@ See ADR 0009. The file looks like this::
     white_balance = 4500
 
     [recordings]
+    automatic = true
     compact = true
 
     [calibration]
@@ -67,6 +68,8 @@ class Settings:
     """The device for each camera slot, or "" for none."""
     compact_recordings: bool = True
     """Compact each Recording when it stops (see ``leagueling_darts_autoscore.compaction``)."""
+    record_automatically: bool = True
+    """Start recording when the engine starts, without anyone asking for it."""
     calibrate_automatically: bool = True
     """Calibrate the cameras with the keypoint model (see ``leagueling_darts_autoscore.calibrator``);
     if not, only by hand."""
@@ -92,6 +95,8 @@ class Settings:
             raise SettingsError("each camera device can only be used in one slot")
         if not isinstance(self.compact_recordings, bool):
             raise SettingsError(f"compacting Recordings must be true or false, got {self.compact_recordings!r}")
+        if not isinstance(self.record_automatically, bool):
+            raise SettingsError(f"automatic recording must be true or false, got {self.record_automatically!r}")
         if not isinstance(self.calibrate_automatically, bool):
             raise SettingsError(
                 f"automatic Calibration must be true or false, got {self.calibrate_automatically!r}")
@@ -111,7 +116,7 @@ class Settings:
                 "resolution": format_resolution(self.resolution),
                 "devices": list(self.cameras),
             },
-            "recordings": {"compact": self.compact_recordings},
+            "recordings": {"automatic": self.record_automatically, "compact": self.compact_recordings},
             "calibration": {"automatic": self.calibrate_automatically},
         }
         if self.adjustments:
@@ -134,7 +139,8 @@ class Settings:
         devices = cameras.pop("devices", list(defaults.cameras))
         adjustments = cameras.pop("adjustments", defaults.adjustments)
         compact = recordings.pop("compact", defaults.compact_recordings)
-        automatic = calibration.pop("automatic", defaults.calibrate_automatically)
+        record = recordings.pop("automatic", defaults.record_automatically)
+        calibrate = calibration.pop("automatic", defaults.calibrate_automatically)
         for table in (root, scorekeeper, cameras, recordings, calibration):
             table.reject_leftovers()
 
@@ -150,7 +156,8 @@ class Settings:
             resolution=_parse_resolution(resolution),
             cameras=tuple(devices),
             compact_recordings=compact,
-            calibrate_automatically=automatic,
+            record_automatically=record,
+            calibrate_automatically=calibrate,
             adjustments=adjustments,
         )
 
