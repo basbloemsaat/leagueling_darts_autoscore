@@ -87,9 +87,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     train.add_argument("--out", type=Path, default=Path("leagueling_darts_autoscore-model"), metavar="DIR",
                        help="where to put the training run and keypoints.onnx (default: %(default)s)")
     train.add_argument("--epochs", type=int, default=150, help="(default: %(default)s)")
-    train.add_argument("--imgsz", type=int, default=640, help="width of the images the model sees, a multiple "
-                       "of 32 (default: %(default)s)")
-    train.add_argument("--batch", type=int, default=16, help="(default: %(default)s)")
+    train.add_argument("--imgsz", type=int, help="width of the images the model sees, a multiple "
+                       "of 32 (default: the full width of the dataset's images)")
+    train.add_argument("--batch", type=int, default=8, help="(default: %(default)s)")
     train.add_argument("--device", help="cpu, mps, or a CUDA device number (default: the fastest there is)")
     train.add_argument("--base", default="yolo11n-pose.pt", help="the model to start from (default: %(default)s)")
 

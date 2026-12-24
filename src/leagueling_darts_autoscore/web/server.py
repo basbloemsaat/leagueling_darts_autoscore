@@ -8,6 +8,9 @@ password.
     PUT    /api/settings                    change settings; omitted ones stay as they are (admin)
     GET    /api/devices                     cameras that can be assigned
     GET    /api/cameras/{slot}/preview.jpg  latest frame of camera 1-3
+    GET    /api/cameras/{slot}/adjustments  what can be adjusted about its image, and how it is now
+    PUT    /api/cameras/{slot}/adjustments  {"exposure": 150, "focus": null, ...}: fix at a value, or
+                                            leave to the camera; omitted ones stay as they are (admin)
     PUT    /api/cameras/{slot}/calibration  {"points": [[x, y], null, ...]}, clicked by hand (admin)
     DELETE /api/cameras/{slot}/calibration  forget its Calibration          (admin)
     POST   /api/calibration                 calibrate every camera automatically (admin)
@@ -53,7 +56,6 @@ __all__ = ["Handler", "WebServer", "is_local_host", "make_server"]
 log = logging.getLogger(__name__)
 
 COOKIE = "leagueling_darts_autoscore_session"
-PREVIEW_WIDTH = 640
 
 ROUTES: list[Route] = [
     ("GET", re.compile(r"/"), "route_page", False),
@@ -62,6 +64,8 @@ ROUTES: list[Route] = [
     ("PUT", re.compile(r"/api/settings"), "route_put_settings", True),
     ("GET", re.compile(r"/api/devices"), "route_get_devices", False),
     ("GET", re.compile(r"/api/cameras/(\d+)/preview\.jpg"), "route_get_preview", False),
+    ("GET", re.compile(r"/api/cameras/(\d+)/adjustments"), "route_get_adjustments", False),
+    ("PUT", re.compile(r"/api/cameras/(\d+)/adjustments"), "route_put_adjustments", True),
     ("PUT", re.compile(r"/api/cameras/(\d+)/calibration"), "route_put_calibration", True),
     ("DELETE", re.compile(r"/api/cameras/(\d+)/calibration"), "route_delete_calibration", True),
     ("POST", re.compile(r"/api/calibration"), "route_calibrate", True),
@@ -141,19 +145,17 @@ class Handler(BaseHandler):
         frame = self.server.engine.latest_frame(index)
         if frame is None:
             raise HTTPError(HTTPStatus.SERVICE_UNAVAILABLE, "no image from this camera")
-        image = frame.image
-        try:
-            width = int(self.query.get("width", [PREVIEW_WIDTH])[0])
-        except ValueError:
-            width = PREVIEW_WIDTH
-        width = max(80, min(width, image.shape[1]))
-        if width < image.shape[1]:
-            height = round(image.shape[0] * width / image.shape[1])
-            image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
-        ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 75])
+        ok, jpeg = cv2.imencode(".jpg", frame.image, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if not ok:
             raise HTTPError(HTTPStatus.INTERNAL_SERVER_ERROR, "could not encode the image")
         self._send(jpeg.tobytes(), "image/jpeg")
+
+    def route_get_adjustments(self, slot: str) -> None:
+        self._send_json([c.to_json() for c in self.server.engine.camera_controls(_slot(slot))])
+
+    def route_put_adjustments(self, slot: str) -> None:
+        controls = self.server.engine.adjust_camera(_slot(slot), self._json_body_dict())
+        self._send_json([c.to_json() for c in controls])
 
     # Calibration
 

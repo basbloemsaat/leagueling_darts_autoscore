@@ -17,11 +17,14 @@ import cv2
 import numpy as np
 
 from leagueling_darts_autoscore.camera import ThreadedCamera
+from leagueling_darts_autoscore.controls import Control
 from leagueling_darts_autoscore.geometry import SEGMENTS, STANDARD, WEDGE_ANGLE, position_of
 from leagueling_darts_autoscore.score import BULL, Bed, Score
 
-FPS = 15
+FPS = 10
 CYCLE = 15.0
+EXPOSURE = 150
+"""The exposure at which the board looks as drawn."""
 THROW_TIMES = (3.0, 5.0, 7.0)
 TAKEOUT = (10.5, 12.5)
 """When the hand is in front of the board; the darts are gone after the middle."""
@@ -163,7 +166,19 @@ class SyntheticCamera(ThreadedCamera):
     def _read(self) -> np.ndarray:
         self._stop.wait(max(0.0, self._next - time.monotonic()))
         self._next = max(self._next + 1 / FPS, time.monotonic() - 1)
-        return self.render(time.monotonic())
+        image = self.render(time.monotonic())
+        exposure, brightness = (c.value for c in self.controls())
+        if (exposure, brightness) != (EXPOSURE, 0):
+            image = cv2.convertScaleAbs(np.maximum(image * (exposure / EXPOSURE) + brightness, 0))
+        return image
+
+    def controls(self) -> list[Control]:
+        """Two adjustments, to try the web interface with."""
+        fixed = self._adjustments
+        return [
+            Control("exposure", 10, 1000, 1, EXPOSURE, fixed.get("exposure", EXPOSURE), "exposure" not in fixed),
+            Control("brightness", -64, 64, 1, 0, fixed.get("brightness", 0)),
+        ]
 
     def render(self, now: float) -> np.ndarray:
         state = self._board.state(now)

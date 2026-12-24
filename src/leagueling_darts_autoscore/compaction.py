@@ -52,8 +52,6 @@ KEEP = 4
 """Frames kept of each run of frames that are the same."""
 
 _JPEG = re.compile(r"^(\d+)\.jpg$")
-_REDUCED = ((8, cv2.IMREAD_REDUCED_GRAYSCALE_8), (4, cv2.IMREAD_REDUCED_GRAYSCALE_4),
-            (2, cv2.IMREAD_REDUCED_GRAYSCALE_2))
 
 
 class Cancelled(Exception):
@@ -98,14 +96,13 @@ def compact(
     slots = len(info.metadata.get("cameras") or []) or (len(index[0].present) if index else 0)
 
     protected = _protected_frames(directory, index, slots)
-    flag = _reduced_flag(info.metadata.get("resolution"), config.width)
     kept: set[int] = set()
     run: list[int] = []
     reference: list[np.ndarray | None] | None = None
     for entry in entries:
         if cancelled is not None and cancelled():
             raise Cancelled(info.name)
-        images = _read_prepared(directory, entry, flag, config)
+        images = _read_prepared(directory, entry, config)
         if images is not None and reference is not None and _same(reference, images, config):
             run.append(entry["frame"])
             continue
@@ -158,7 +155,7 @@ def _same(reference: list[np.ndarray | None], images: list[np.ndarray | None], c
     return True
 
 
-def _read_prepared(directory: Path, entry: dict[str, Any], flag: int, config: DetectorConfig
+def _read_prepared(directory: Path, entry: dict[str, Any], config: DetectorConfig
                    ) -> list[np.ndarray | None] | None:
     """Each camera's image, ready for comparing; None if one can't be read."""
     images: list[np.ndarray | None] = []
@@ -166,24 +163,11 @@ def _read_prepared(directory: Path, entry: dict[str, Any], flag: int, config: De
         if captured is None:
             images.append(None)
             continue
-        image = cv2.imread(str(frame_path(directory, slot, entry["frame"])), flag)
+        image = cv2.imread(str(frame_path(directory, slot, entry["frame"])), cv2.IMREAD_GRAYSCALE)
         if image is None:
             return None
         images.append(prepare(image, config))
     return images
-
-
-def _reduced_flag(resolution: Any, width: int) -> int:
-    """Decoding JPEGs at a reduced size is several times faster, and they're
-    shrunk to ``width`` for comparing anyway."""
-    try:
-        full = int(str(resolution).lower().partition("x")[0])
-    except ValueError:
-        return cv2.IMREAD_GRAYSCALE
-    for factor, flag in _REDUCED:
-        if full // factor >= width:
-            return flag
-    return cv2.IMREAD_GRAYSCALE
 
 
 def _protected_frames(directory: Path, index: list[FrameInfo], slots: int) -> set[int]:

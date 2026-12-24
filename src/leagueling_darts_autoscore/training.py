@@ -42,9 +42,10 @@ class TrainingError(Exception):
     """Training can't go ahead; the message is meant for a person."""
 
 
-def train(dataset: Path, out: Path, epochs: int = 150, imgsz: int = 640, base: str = BASE_MODEL,
-          batch: int = 16, device: str | None = None) -> Path:
-    """Trains on ``dataset`` and exports the best model to ``out/keypoints.onnx``, which it returns."""
+def train(dataset: Path, out: Path, epochs: int = 150, imgsz: int | None = None, base: str = BASE_MODEL,
+          batch: int = 8, device: str | None = None) -> Path:
+    """Trains on ``dataset`` and exports the best model to ``out/keypoints.onnx``, which it returns.
+    The model sees images ``imgsz`` wide; by default, the dataset's images at full resolution (ADR 0012)."""
     try:
         from ultralytics import YOLO
     except ImportError:
@@ -54,11 +55,12 @@ def train(dataset: Path, out: Path, epochs: int = 150, imgsz: int = 640, base: s
     if not data.is_file():
         raise TrainingError(f"{dataset} isn't a dataset made by leagueling_darts_autoscore dataset: "
                             "it has no data.yaml")
+    size = input_size(dataset, imgsz)
     model = YOLO(base)
     model.train(
         data=str(data.resolve()),
         epochs=epochs,
-        imgsz=imgsz,
+        imgsz=size[0],
         batch=batch,
         device=device,
         project=str(out.resolve()),
@@ -72,19 +74,20 @@ def train(dataset: Path, out: Path, epochs: int = 150, imgsz: int = 640, base: s
         patience=50,
     )
     weights = Path(model.trainer.save_dir) / "weights" / "best.pt"
-    return export(weights, out / MODEL_FILE, input_size(dataset, imgsz))
+    return export(weights, out / MODEL_FILE, size)
 
 
-def input_size(dataset: Path, imgsz: int) -> tuple[int, int]:
-    """Width and height of the exported model's input: ``imgsz`` wide, and
-    high enough for the dataset's images, in multiples of 32. Smaller than a
-    square, so the model does less work for the same detail."""
+def input_size(dataset: Path, imgsz: int | None = None) -> tuple[int, int]:
+    """Width and height of the exported model's input: ``imgsz`` wide, by
+    default as wide as the dataset's images, and high enough for them, in
+    multiples of 32. Smaller than a square, so the model does less work for the same detail."""
     for image in sorted((dataset / "images" / "train").glob("*.jpg"))[:1]:
-        loaded = cv2.imread(str(image), cv2.IMREAD_REDUCED_GRAYSCALE_8)
+        loaded = cv2.imread(str(image), cv2.IMREAD_GRAYSCALE)
         if loaded is not None:
             height, width = loaded.shape[:2]
+            imgsz = imgsz or 32 * math.ceil(width / 32)
             return imgsz, min(imgsz, 32 * math.ceil(imgsz * height / width / 32))
-    return imgsz, imgsz
+    raise TrainingError(f"{dataset} has no images to train on")
 
 
 def export(weights: Path, target: Path, size: tuple[int, int]) -> Path:

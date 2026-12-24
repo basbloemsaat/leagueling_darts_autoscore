@@ -191,3 +191,69 @@ def test_camera_calibration_round_trips_through_json():
     assert copy.used == original.used and copy.size == (1280, 720) and copy.time == original.time.replace(
         microsecond=original.time.microsecond // 1000 * 1000)
     assert copy.calibration.to_image((50, 50)) == pytest.approx(original.calibration.to_image((50, 50)), abs=0.01)
+
+
+# What happens while an automatic Calibration is running
+
+
+class SlowModel(FakeModel):
+    """Doesn't answer until it's told to."""
+
+    def __init__(self, points=None):
+        super().__init__(points)
+        self.started = threading.Event()
+        self.answer = threading.Event()
+
+    def find(self, image):
+        self.started.set()
+        assert self.answer.wait(5)
+        return super().find(image)
+
+
+@pytest.fixture
+def running(make):
+    """Starts calibrating camera 1, runs ``meanwhile``, and lets the model answer."""
+    def run(meanwhile, points=None):
+        model = SlowModel(points)
+        c = make(model)
+        c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+        assert model.started.wait(5)
+        meanwhile(c)
+        model.answer.set()
+        wait_for(lambda: not c.status()["busy"])
+        return c, model
+
+    return run
+
+
+@pytest.mark.parametrize("points", [None, [None] * 20], ids=["succeeds", "fails"])
+def test_a_calibration_of_a_camera_that_was_replaced_meanwhile_is_ignored(running, points):
+    c, model = running(lambda c: c.camera_opened(0, "cam-new"), points)
+    assert model.calls == 1
+    assert c.camera_status(0) == {"current": None, "failed": None}
+    model.points = seen()
+    c.offer(frames(IMAGE, None, None), ["cam-new", "", ""], automatic=True, still=True)  # without waiting a minute
+    assert wait_for(lambda: c.get(0)).device == "cam-new"
+
+
+def test_a_running_calibration_doesnt_replace_one_made_by_hand_meanwhile(running):
+    c, _ = running(lambda c: c.set_manual(0, inside(), "cam-a", (1280, 720)))
+    assert c.get(0).source == "manual"
+
+
+def test_a_running_calibration_doesnt_come_back_after_forgetting_it(running):
+    c, _ = running(lambda c: c.forget(0))
+    assert c.get(0) is None
+
+
+def test_a_running_calibration_that_still_applies_is_used(running):
+    c, model = running(lambda c: c.camera_opened(1, "cam-other"))  # another slot
+    assert c.get(0).device == "cam-a" and model.calls == 1
+
+
+def test_a_failure_doesnt_delay_a_calibration_needed_meanwhile(running):
+    c, model = running(lambda c: c.need([0]), points=[None] * 20)
+    assert c.camera_status(0)["failed"]
+    model.points = seen()
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    wait_for(lambda: c.get(0))

@@ -1,5 +1,6 @@
 import math
 
+import cv2
 import numpy as np
 import pytest
 from test_calibration import VIEW, seen
@@ -7,7 +8,7 @@ from test_dataset import POINTS, make
 
 from leagueling_darts_autoscore.calibration import Calibration
 from leagueling_darts_autoscore.keypoints import Keypoint, Keypoints
-from leagueling_darts_autoscore.training import CheckResult, calibration_error, check
+from leagueling_darts_autoscore.training import CheckResult, TrainingError, calibration_error, check, input_size
 
 
 class ShiftedModel:
@@ -60,3 +61,13 @@ def test_check_result_lines():
         "  failed 1x: only 3 Calibration points found, 8 needed",
     ]
     assert math.isfinite(np.median(total.tip_errors))
+
+
+def test_the_model_sees_images_at_full_resolution_unless_told_otherwise(tmp_path):
+    images = tmp_path / "images" / "train"
+    images.mkdir(parents=True)
+    with pytest.raises(TrainingError, match="no images"):
+        input_size(tmp_path)
+    cv2.imwrite(str(images / "a.jpg"), np.zeros((720, 1280, 3), np.uint8))
+    assert input_size(tmp_path) == (1280, 736)
+    assert input_size(tmp_path, 640) == (640, 384)

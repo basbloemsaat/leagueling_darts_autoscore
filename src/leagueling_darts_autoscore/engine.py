@@ -14,8 +14,8 @@ import shutil
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -24,8 +24,16 @@ from leagueling_darts_autoscore._version import __version__
 from leagueling_darts_autoscore.calibration import Pixel
 from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration, ModelLoader
 from leagueling_darts_autoscore.camera import Camera, CameraState, Frame, FrameSet, open_camera
-from leagueling_darts_autoscore.change import Change, ChangeDetector, ChangeKind, DetectorConfig, DetectorState
+from leagueling_darts_autoscore.change import (
+    CameraChange,
+    Change,
+    ChangeDetector,
+    ChangeKind,
+    DetectorConfig,
+    DetectorState,
+)
 from leagueling_darts_autoscore.compaction import Compactor
+from leagueling_darts_autoscore.controls import Control
 from leagueling_darts_autoscore.keypoints import find_model, load_model
 from leagueling_darts_autoscore.recording import (
     Recorder,
@@ -35,7 +43,14 @@ from leagueling_darts_autoscore.recording import (
     find,
     list_recordings,
 )
-from leagueling_darts_autoscore.settings import CAMERA_SLOTS, Settings, format_resolution, save
+from leagueling_darts_autoscore.settings import (
+    CAMERA_SLOTS,
+    Settings,
+    SettingsError,
+    check_adjustments,
+    format_resolution,
+    save,
+)
 from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
@@ -44,6 +59,8 @@ PROCESSING_FPS = 10.0
 STALE_FRAME = 1.0
 """A camera whose latest frame is older than this many seconds counts as having none."""
 RECENT_CHANGES = 20
+ADJUST_TIME = 1.5
+"""Seconds an image may take to settle after a camera was adjusted. Changes aren't detected meanwhile."""
 
 CameraFactory = Callable[[str, tuple[int, int]], Camera | None]
 
@@ -58,20 +75,29 @@ class NotFound(EngineError):
 
 @dataclass(frozen=True, slots=True)
 class ChangeSummary:
+    """What the web interface shows of a Change. Doesn't hold on to its images,
+    which would take hundreds of megabytes for the recent ones together."""
+
     id: int
-    change: Change
+    kind: ChangeKind
+    started: datetime
+    settled: datetime
+    cameras: tuple[CameraChange | None, ...]
+
+    @classmethod
+    def of(cls, id: int, change: Change) -> ChangeSummary:
+        return cls(id, change.kind, change.started, change.settled, change.cameras)
 
     def to_json(self) -> dict[str, Any]:
-        c = self.change
         return {
             "id": self.id,
-            "kind": c.kind.value,
-            "started": format_timestamp(c.started),
-            "settled": format_timestamp(c.settled),
+            "kind": self.kind.value,
+            "started": format_timestamp(self.started),
+            "settled": format_timestamp(self.settled),
             "cameras": [
                 None if cam is None else {"changed": cam.changed, "motion": cam.motion,
                                           "box": list(cam.box) if cam.box else None}
-                for cam in c.cameras
+                for cam in self.cameras
             ],
         }
 
@@ -102,6 +128,8 @@ class Engine:
         self._detector = ChangeDetector(CAMERA_SLOTS, detector_config)
         self._detector_reset = False
         """Set when cameras change, so the processing thread starts detection afresh."""
+        self._adjusted_at: float | None = None
+        """When a camera was last adjusted, until its image has settled."""
         self._recorder: Recorder | None = None
         self._changes: deque[ChangeSummary] = deque(maxlen=RECENT_CHANGES)
         self._change_count = 0
@@ -159,7 +187,9 @@ class Engine:
         with self._update_lock:
             self._update_settings(settings)
 
-    def _update_settings(self, settings: Settings) -> None:
+    def _update_settings(self, settings: Settings, reset: Mapping[str, Collection[str]] | None = None) -> None:
+        """``reset`` says, per device, what to give back to the camera even if it wasn't fixed by the settings."""
+        reset = reset or {}
         with self._lock:
             old = self._settings
             cameras_changed = old.resolution != settings.resolution or old.cameras != settings.cameras
@@ -167,6 +197,10 @@ class Engine:
                 raise EngineError("stop the Recording before changing cameras")
             if settings.board_number != old.board_number and self._recorder is not None:
                 raise EngineError("stop the Recording before changing the Board number")
+            adjusted = {d for d in settings.cameras if d and (
+                reset.get(d) or settings.adjustments.get(d) != old.adjustments.get(d))}
+            if adjusted and self._recorder is not None:
+                raise EngineError("stop the Recording before adjusting cameras")
             if self._settings_path is not None:
                 save(self._settings_path, settings)
             self._settings = settings
@@ -177,6 +211,47 @@ class Engine:
                 if old.resolution != settings.resolution or old.cameras[i] != settings.cameras[i]
             ]
             self._open_cameras(slots)
+        if adjusted:
+            with self._lock:
+                cameras = list(self._cameras)
+                self._adjusted_at = time.monotonic()
+            for camera in cameras:
+                if camera is not None and camera.device in adjusted:
+                    camera.adjust(settings.adjustments.get(camera.device, {}), reset.get(camera.device, ()))
+            with self._lock:  # the time to settle counts from when it's done
+                self._adjusted_at = time.monotonic()
+
+    def camera_controls(self, slot: int) -> list[Control]:
+        """What can be adjusted about the image of camera ``slot`` (0-based), as it is now."""
+        with self._lock:
+            camera = self._cameras[slot]
+        if camera is None:
+            raise EngineError(f"there's no camera {slot + 1}")
+        try:
+            return camera.controls()
+        except OSError as e:
+            raise EngineError(f"camera {slot + 1} can't be adjusted: {e}") from None
+
+    def adjust_camera(self, slot: int, changes: Mapping[str, int | None]) -> list[Control]:
+        """Fixes adjustments of camera ``slot`` (0-based) at a value, or gives
+        them back to the camera if that's None; the others stay as they are."""
+        with self._update_lock:
+            settings = self.settings
+            device = settings.cameras[slot]
+            controls = {c.name: c for c in self.camera_controls(slot)}
+            fixed = {name: value for name, value in changes.items() if value is not None}
+            check_adjustments(device, fixed)
+            for name in changes:
+                label = name.replace("_", " ")
+                if name not in controls:
+                    raise SettingsError(f"camera {slot + 1} has no adjustable {label}")
+                control = controls[name]
+                if name in fixed and not control.minimum <= fixed[name] <= control.maximum:
+                    raise SettingsError(f"{label} must be from {control.minimum} to {control.maximum}")
+            values = {n: v for n, v in settings.adjustments.get(device, {}).items() if n not in changes} | fixed
+            self._update_settings(replace(settings, adjustments={**settings.adjustments, device: values}),
+                                  reset={device: changes.keys() - fixed.keys()})
+            return self.camera_controls(slot)
 
     def _open_cameras(self, slots) -> None:
         with self._lock:
@@ -188,7 +263,10 @@ class Engine:
             if camera is not None:
                 camera.close()
         for slot in slots:
-            camera = self._camera_factory(settings.cameras[slot], settings.resolution)
+            device = settings.cameras[slot]
+            camera = self._camera_factory(device, settings.resolution)
+            if camera is not None and device in settings.adjustments:
+                camera.adjust(settings.adjustments[device])
             with self._lock:
                 self._cameras[slot] = camera
                 self._detector_reset = True
@@ -233,8 +311,16 @@ class Engine:
             if self._detector_reset:
                 self._detector.reset()
                 self._detector_reset = False
+            settled = False
+            if self._adjusted_at is not None:
+                # What changes now is the image, not the board.
+                self._detector.reset()
+                if settled := frames.at - self._adjusted_at > ADJUST_TIME:
+                    self._adjusted_at = None
             recorder = self._recorder
             settings = self._settings
+        if settled:  # focusing moves the image a little
+            self._calibrator.need(range(CAMERA_SLOTS))
         change = self._detector.feed(frames)
         if change is not None and change.kind in (ChangeKind.TAKEOUT, ChangeKind.SCENE):
             # The board is empty after a Takeout, so no dart hides a Calibration
@@ -252,7 +338,7 @@ class Engine:
         if change is not None:
             with self._lock:
                 self._change_count += 1
-                self._changes.appendleft(ChangeSummary(self._change_count, change))
+                self._changes.appendleft(ChangeSummary.of(self._change_count, change))
             log.info("%s (%s)", change.kind.value, ", ".join(
                 "-" if c is None else f"{c.changed:.2%}" for c in change.cameras))
             for listener in self._listeners:

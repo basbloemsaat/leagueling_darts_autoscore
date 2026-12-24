@@ -11,6 +11,10 @@ See ADR 0009. The file looks like this::
     resolution = "1280x720"
     devices = ["/dev/v4l/by-path/...-video-index0", "", ""]
 
+    [cameras.adjustments."/dev/v4l/by-path/...-video-index0"]
+    exposure = 150
+    white_balance = 4500
+
     [recordings]
     compact = true
 
@@ -25,13 +29,15 @@ from __future__ import annotations
 import os
 import tempfile
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import tomli_w
 
 from leagueling_darts_autoscore._parsing import is_int
+from leagueling_darts_autoscore.controls import ADJUSTMENTS
 from leagueling_darts_autoscore.report import DEFAULT_URL, ConfigError, ReporterConfig
 
 CAMERA_SLOTS = 3
@@ -64,6 +70,9 @@ class Settings:
     calibrate_automatically: bool = True
     """Calibrate the cameras with the keypoint model (see ``leagueling_darts_autoscore.calibrator``);
     if not, only by hand."""
+    adjustments: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
+    """Per camera device, what's fixed at which value (see
+    ``leagueling_darts_autoscore.controls``). The rest is left to the camera."""
 
     def __post_init__(self) -> None:
         if not is_int(self.board_number) or not 0 <= self.board_number <= 9999:
@@ -86,11 +95,16 @@ class Settings:
         if not isinstance(self.calibrate_automatically, bool):
             raise SettingsError(
                 f"automatic Calibration must be true or false, got {self.calibrate_automatically!r}")
+        if not isinstance(self.adjustments, Mapping):
+            raise SettingsError(f"camera adjustments must be a table, got {self.adjustments!r}")
+        for device, values in self.adjustments.items():
+            check_adjustments(device, values)
+        object.__setattr__(self, "adjustments", {d: dict(v) for d, v in self.adjustments.items() if v})
         object.__setattr__(self, "resolution", tuple(self.resolution))
         object.__setattr__(self, "cameras", cameras)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "board_number": self.board_number,
             "scorekeeper": {"url": self.scorekeeper_url},
             "cameras": {
@@ -100,6 +114,9 @@ class Settings:
             "recordings": {"compact": self.compact_recordings},
             "calibration": {"automatic": self.calibrate_automatically},
         }
+        if self.adjustments:
+            data["cameras"]["adjustments"] = {d: dict(v) for d, v in self.adjustments.items()}
+        return data
 
     @classmethod
     def from_dict(cls, data: Any, base: Settings | None = None) -> Settings:
@@ -115,6 +132,7 @@ class Settings:
         url = scorekeeper.pop("url", defaults.scorekeeper_url)
         resolution = cameras.pop("resolution", format_resolution(defaults.resolution))
         devices = cameras.pop("devices", list(defaults.cameras))
+        adjustments = cameras.pop("adjustments", defaults.adjustments)
         compact = recordings.pop("compact", defaults.compact_recordings)
         automatic = calibration.pop("automatic", defaults.calibrate_automatically)
         for table in (root, scorekeeper, cameras, recordings, calibration):
@@ -133,7 +151,19 @@ class Settings:
             cameras=tuple(devices),
             compact_recordings=compact,
             calibrate_automatically=automatic,
+            adjustments=adjustments,
         )
+
+
+def check_adjustments(device: str, values: Any) -> None:
+    """Raises SettingsError unless ``values`` are adjustments and what to fix them at."""
+    if not isinstance(values, Mapping):
+        raise SettingsError(f"the adjustments of camera {device} must be a table, got {values!r}")
+    for name, value in values.items():
+        if name not in ADJUSTMENTS:
+            raise SettingsError(f"unknown camera adjustment {name!r}; there are {', '.join(ADJUSTMENTS)}")
+        if not is_int(value):
+            raise SettingsError(f"{name.replace('_', ' ')} must be a whole number, got {value!r}")
 
 
 class _Table:

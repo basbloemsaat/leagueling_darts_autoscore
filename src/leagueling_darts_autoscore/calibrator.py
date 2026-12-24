@@ -133,6 +133,8 @@ class _Request:
     frames: FrameSet
     slots: list[int]
     devices: list[str]
+    versions: list[int]
+    """Per slot, as they were when this was asked for."""
 
 
 ModelLoader = Callable[[], KeypointModel]
@@ -153,6 +155,9 @@ class Calibrator:
         self._attempts: list[Attempt | None] = [None] * slots
         self._due: list[float | None] = [0.0] * slots
         """Per slot: from when (``time.monotonic()``) it should be calibrated automatically; None if not."""
+        self._versions = [0] * slots
+        """Per slot: goes up when an automatic Calibration that is still running
+        no longer applies, because the camera was replaced, say."""
         self._request: _Request | None = None
         self._busy = False
         self._stop = False
@@ -213,6 +218,7 @@ class Calibrator:
                 self._save()
             self._attempts[slot] = None
             self._due[slot] = 0.0
+            self._versions[slot] += 1
 
     def need(self, slots: Sequence[int]) -> None:
         """Calibrate ``slots`` automatically at the next still moment."""
@@ -234,6 +240,7 @@ class Calibrator:
             self._calibrations[slot] = calibration
             self._attempts[slot] = None
             self._due[slot] = None
+            self._versions[slot] += 1
             self._save()
         log.info("camera %d calibrated by hand from %d points (%.1f px)", slot + 1,
                  sum(calibration.used), calibration.residual)
@@ -243,6 +250,7 @@ class Calibrator:
         with self._lock:
             self._calibrations[slot] = None
             self._attempts[slot] = None
+            self._versions[slot] += 1
             self._save()
 
     def offer(self, frames: FrameSet, devices: Sequence[str], automatic: bool, still: bool) -> None:
@@ -260,6 +268,7 @@ class Calibrator:
                                  width, height, *current.size)
                         self._calibrations[slot] = None
                         self._due[slot] = 0.0
+                        self._versions[slot] += 1
                         self._save()
             if not (automatic and still) or not self._model_loader or self._model_problem:
                 return
@@ -270,7 +279,7 @@ class Calibrator:
                 return
             for slot in due:
                 self._due[slot] = None
-            self._request = _Request(frames, due, list(devices))
+            self._request = _Request(frames, due, list(devices), list(self._versions))
             self._lock.notify_all()
 
     # The background thread
@@ -309,6 +318,9 @@ class Calibrator:
             except CalibrationError as e:
                 problem = str(e)
             with self._lock:
+                if self._versions[slot] != request.versions[slot]:
+                    log.info("camera %d changed while it was being calibrated: ignoring the result", slot + 1)
+                    continue
                 if problem is None:
                     previous = self._calibrations[slot]
                     self._calibrations[slot] = calibration
@@ -316,7 +328,8 @@ class Calibrator:
                     self._save()
                 else:
                     self._attempts[slot] = Attempt(request.frames.time, problem)
-                    self._due[slot] = time.monotonic() + RETRY_INTERVAL
+                    if self._due[slot] is None:  # else it's already needed again, sooner
+                        self._due[slot] = time.monotonic() + RETRY_INTERVAL
             if problem is None:
                 moved = _shift(previous, calibration)
                 log.info("camera %d calibrated automatically from %d points (%.1f px)%s", slot + 1,

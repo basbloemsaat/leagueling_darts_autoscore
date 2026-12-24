@@ -64,6 +64,14 @@
   dialog::backdrop { background: rgba(0, 0, 0, .5); }
   dialog h2 { margin: 0 0 .5rem; font-size: 1.05rem; }
   #calibrate-view { overflow: auto; max-height: 70vh; background: #000; margin: .5rem 0; border-radius: 4px; }
+  #adjust-preview { display: block; width: 100%; max-height: 50vh; object-fit: contain; background: #000; border-radius: 4px; }
+  #adjust-controls { display: grid; gap: .5rem; margin: .75rem 0; }
+  .adjustment { display: grid; grid-template-columns: 7rem 1fr 6rem 2rem 7rem; gap: .25rem .75rem; align-items: center; }
+  .adjustment input[type=range] { padding: 0; }
+  .adjustment .check { display: block; }
+  .adjustment .check input { width: auto; margin: 0 .3rem 0 0; vertical-align: middle; }
+  @media (max-width: 600px) { .adjustment { grid-template-columns: 1fr 6rem 2rem; }
+    .adjustment > :first-child { grid-column: 1 / 4; grid-row: 1; } .adjustment .check { grid-column: 2 / 4; grid-row: 1; } }
   #calibrate-view canvas { display: block; cursor: crosshair; }
 </style>
 </head>
@@ -104,6 +112,21 @@
     </div>
   </dialog>
 
+  <dialog id="adjust-dialog">
+    <h2 id="adjust-title"></h2>
+    <img id="adjust-preview" alt="">
+    <p class="small muted">Cameras adjust these by themselves, so the image can change when nothing on the board did, and one
+      camera can look different from the next. With the lights as they are during play and nobody in front of the board, wait
+      until the image looks right, then keep it that way. Changes are saved straight away.</p>
+    <div id="adjust-controls"></div>
+    <div class="row">
+      <button type="button" id="adjust-lock">Keep as it is now</button>
+      <button type="button" class="secondary" id="adjust-reset">Back to automatic</button>
+      <button type="button" class="secondary" id="adjust-close">Close</button>
+      <span class="error" id="adjust-error"></span>
+    </div>
+  </dialog>
+
   <div class="two">
     <section>
       <h2>Activity</h2>
@@ -141,7 +164,9 @@
             <label>Board number <input name="board_number" type="number" min="0" max="9999" required></label>
             <label>Scorekeeper URL <input name="url" required>
               <span class="muted small">{boardnumber} is replaced by the Board number. Only http:// is supported.</span></label>
-            <label>Camera resolution <select name="resolution"></select></label>
+            <label>Camera resolution <select name="resolution"></select>
+              <span class="muted small">Images are used at this resolution everywhere, so lower means less precise. Cameras are
+                read 10 times a second; choose a lower one only if a camera can't keep that up.</span></label>
             <label class="check"><span><input type="checkbox" name="compact"> Compact Recordings when they stop</span>
               <span class="muted small">Removes most of the frames in which nothing on the board changed, keeping
                 the ones around every change. Saves disk space and download time; what's removed is gone.</span></label>
@@ -229,6 +254,7 @@ function buildCameras(count) {
       title: el("h3", {}, `Camera ${slot}`), info: el("div", { class: "small muted" }),
       calibration: el("div", { class: "small" }),
       handButton: el("button", { class: "secondary", onclick: () => openCalibration(slot - 1) }, "Calibrate by hand"),
+      adjustButton: el("button", { class: "secondary", onclick: () => openAdjust(slot - 1) }, "Adjust image"),
       forgetButton: el("button", { class: "danger", onclick: () => forgetCalibration(slot - 1) }, "Forget"),
       running: false, loading: false, drawn: null,
     };
@@ -241,7 +267,7 @@ function buildCameras(count) {
       setTimeout(() => refreshPreview(card), 300);
     });
     img.addEventListener("error", () => { card.loading = false; setTimeout(() => refreshPreview(card), 2000); });
-    const actions = el("fieldset", { class: "admin-only actions" }, el("div", { class: "row" }, card.handButton, card.forgetButton));
+    const actions = el("fieldset", { class: "admin-only actions" }, el("div", { class: "row" }, card.adjustButton, card.handButton, card.forgetButton));
     container.append(el("div", { class: "camera" }, card.title, preview, card.info, card.calibration, actions));
     cameraCards.push(card);
   }
@@ -273,6 +299,7 @@ function renderCameras() {
     if (!card.running && card.img.isConnected) {
       card.preview.replaceChildren(el("span", {}, "no image"), card.box, card.board);
     }
+    card.adjustButton.disabled = !card.running;
     renderCalibration(card, camera);
     const change = recent && recent.cameras[i];
     if (change && change.box && camera.width) {
@@ -405,7 +432,7 @@ function openCalibration(slot) {
     drawManual();
   };
   image.onerror = () => { $("#calibrate-error").textContent = "no image from this camera"; };
-  image.src = `/api/cameras/${slot + 1}/preview.jpg?width=100000&t=${Date.now()}`;
+  image.src = `/api/cameras/${slot + 1}/preview.jpg?t=${Date.now()}`;
   $("#calibrate-dialog").showModal();
   drawManual();
 }
@@ -543,6 +570,97 @@ $("#calibrate-save").addEventListener("click", async () => {
     $("#calibrate-error").textContent = e.message;
   }
 });
+
+// Adjusting a camera's image
+
+const ADJUSTMENTS = {
+  exposure: { label: "Exposure", unit: "ms", scale: 10 },  // cameras count in 0.1 ms
+  gain: { label: "Gain" },
+  white_balance: { label: "White balance", unit: "K" },
+  focus: { label: "Focus" },
+  brightness: { label: "Brightness" },
+  contrast: { label: "Contrast" },
+};
+let adjusting = null;  // the slot whose image is being adjusted
+let adjustEdits = 0;
+
+async function openAdjust(slot) {
+  adjusting = slot;
+  $("#adjust-title").textContent = `Adjust the image of camera ${slot + 1}`;
+  $("#adjust-error").textContent = "";
+  $("#adjust-controls").replaceChildren();
+  $("#adjust-dialog").showModal();
+  refreshAdjustPreview();
+  await adjust(() => api("GET", adjustPath()));
+}
+
+const adjustPath = () => `/api/cameras/${adjusting + 1}/adjustments`;
+
+function refreshAdjustPreview() {
+  if (adjusting != null) $("#adjust-preview").src = `/api/cameras/${adjusting + 1}/preview.jpg?t=${Date.now()}`;
+}
+$("#adjust-preview").addEventListener("load", () => setTimeout(refreshAdjustPreview, 200));
+$("#adjust-preview").addEventListener("error", () => setTimeout(refreshAdjustPreview, 2000));
+
+// Does a request that answers with the adjustments, and shows them as they are then.
+async function adjust(request) {
+  const slot = adjusting, edit = ++adjustEdits;
+  const isLatest = () => adjusting === slot && edit === adjustEdits;
+  try {
+    const controls = await request();
+    if (!isLatest()) return;
+    $("#adjust-error").textContent = "";
+    renderAdjust(controls);
+  } catch (e) {
+    if (isLatest()) $("#adjust-error").textContent = e.message;
+  }
+}
+
+const setAdjustments = (changes) => adjust(() => api("PUT", adjustPath(), changes));
+
+// Fixes what the camera adjusts by itself at the values it has chosen by now.
+const keepAsItIs = (which) => adjust(async () => {
+  const path = adjustPath(), controls = await api("GET", path);
+  return api("PUT", path, Object.fromEntries(controls.filter(which).map(c => [c.name, c.value])));
+});
+
+function renderAdjust(controls) {
+  $("#adjust-lock").hidden = !controls.some(c => c.automatic != null);
+  $("#adjust-lock").disabled = !controls.some(c => c.automatic);
+  $("#adjust-reset").hidden = !controls.length;
+  $("#adjust-reset").onclick = () => setAdjustments(Object.fromEntries(controls.map(c => [c.name, null])));
+  $("#adjust-controls").replaceChildren(...(controls.length ? controls.map(c => {
+    const { label, unit = "", scale = 1 } = ADJUSTMENTS[c.name] || { label: c.name };
+    const limits = { min: c.minimum / scale, max: c.maximum / scale, step: c.step / scale, "aria-label": label };
+    const slider = el("input", { type: "range", ...limits }), number = el("input", { type: "number", ...limits });
+    slider.value = number.value = c.value / scale;
+    slider.disabled = number.disabled = !!c.automatic;
+    slider.addEventListener("input", () => { number.value = slider.value; });
+    for (const input of [slider, number]) {
+      input.addEventListener("change", () => {
+        const value = Math.round(Number(input.value) * scale);
+        if (input.value === "" || value < c.minimum || value > c.maximum) {  // in the unit shown, not the camera's
+          $("#adjust-error").textContent = `${label} must be from ${limits.min} to ${limits.max} ${unit}`.trim();
+          return;
+        }
+        setAdjustments({ [c.name]: value });
+      });
+    }
+    const row = el("div", { class: "adjustment small" }, el("span", {}, label), slider, number, el("span", { class: "muted" }, unit));
+    if (c.automatic != null) {
+      const automatic = el("input", { type: "checkbox" });
+      automatic.checked = c.automatic;
+      automatic.addEventListener("change", () =>
+        automatic.checked ? setAdjustments({ [c.name]: null }) : keepAsItIs(other => other.name === c.name));
+      row.append(el("label", { class: "check" }, automatic, "Automatic"));
+    }
+    return row;
+  }) : [el("p", { class: "muted" }, "Nothing can be adjusted about this camera's image.")]));
+}
+
+$("#adjust-lock").addEventListener("click", () => keepAsItIs(c => c.automatic));
+$("#adjust-close").addEventListener("click", () => $("#adjust-dialog").close());
+$("#adjust-dialog").addEventListener("close", () => { adjusting = null; });
 
 // Status
 

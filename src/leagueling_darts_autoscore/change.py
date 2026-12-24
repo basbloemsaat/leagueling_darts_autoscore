@@ -1,7 +1,7 @@
 """Change detection: notices that something on the board changed, waits until
 it's still again, and says what kind of change it was (ADR 0007).
 
-Frames are compared at low resolution in grey. While the board is still, each
+Frames are compared at full resolution, in grey (ADR 0012). While the board is still, each
 new frame becomes the reference. When consecutive frames differ in any camera,
 the board is *moving*. Once every camera has been still for ``settle_time``,
 the still frames are compared with the reference from before the change:
@@ -31,7 +31,6 @@ import numpy as np
 from leagueling_darts_autoscore.camera import FrameSet
 
 _EPSILON = 1e-6
-_OPEN_KERNEL = np.ones((3, 3), np.uint8)
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,10 +39,10 @@ class DetectorConfig:
     depend on the resolution. The defaults are first guesses, to be tuned on
     Recordings of real play."""
 
-    width: int = 320
-    """Frames are shrunk to this width before being compared."""
-    blur: int = 5
-    """Size of the Gaussian blur that hides sensor noise and JPEG artefacts."""
+    blur: int = 9
+    """Size, in pixels, of the Gaussian blur that hides sensor noise and JPEG artefacts."""
+    speck: int = 5
+    """Differences narrower than this many pixels are noise, not something on the board."""
     pixel_threshold: int = 25
     """Grey levels a pixel must change by to count as different."""
     motion: float = 0.0002
@@ -205,9 +204,6 @@ class ChangeDetector:
                 cameras.append(None)
                 continue
             changed, box = self._fraction(track.reference, track.previous)
-            if box is not None:
-                scale = frame.image.shape[1] / track.previous.shape[1]
-                box = (round(box[0] * scale), round(box[1] * scale), round(box[2] * scale), round(box[3] * scale))
             cameras.append(CameraChange(changed, track.motion, box))
         return tuple(cameras)
 
@@ -219,22 +215,17 @@ class ChangeDetector:
 
 
 def prepare(image: np.ndarray, config: DetectorConfig) -> np.ndarray:
-    """Shrinks a BGR or grey image to ``config.width``, in grey, blurred: the
-    form in which images are compared."""
-    height, width = image.shape[:2]
-    small_width = min(config.width, width)
-    small_height = max(1, round(height * small_width / width))
+    """A BGR or grey image in grey, blurred: the form in which images are compared."""
     grey = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-    small = cv2.resize(grey, (small_width, small_height), interpolation=cv2.INTER_AREA)
     k = config.blur | 1
-    return cv2.GaussianBlur(small, (k, k), 0)
+    return cv2.GaussianBlur(grey, (k, k), 0)
 
 
 def difference(a: np.ndarray, b: np.ndarray, config: DetectorConfig) -> tuple[float, tuple[int, int, int, int] | None]:
     """How much of the view differs between two prepared images, and where."""
     diff = cv2.absdiff(a, b)
     _, mask = cv2.threshold(diff, config.pixel_threshold, 255, cv2.THRESH_BINARY)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, _OPEN_KERNEL)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((config.speck, config.speck), np.uint8))
     points = cv2.findNonZero(mask)
     if points is None:
         return 0.0, None

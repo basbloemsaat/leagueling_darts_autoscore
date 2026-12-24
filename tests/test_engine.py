@@ -1,7 +1,11 @@
+import gc
 import json
 import threading
 import time
+import weakref
+from dataclasses import replace
 
+import cv2
 import pytest
 from conftest import wait_for
 from test_calibration import seen
@@ -13,7 +17,7 @@ from leagueling_darts_autoscore.calibration import CalibrationError
 from leagueling_darts_autoscore.change import ChangeKind
 from leagueling_darts_autoscore.engine import EngineError, NotFound
 from leagueling_darts_autoscore.recording import read_frames
-from leagueling_darts_autoscore.settings import Settings, load
+from leagueling_darts_autoscore.settings import Settings, SettingsError, load
 
 
 def show(engine, transform):
@@ -320,3 +324,56 @@ def test_without_a_keypoint_model_calibration_is_by_hand_only(engine):
         engine.calibrate_now()
     wait_for(lambda: engine.latest_frame(0))
     assert engine.calibrate_by_hand(0, HALF).source == "manual"
+
+
+def test_adjusting_a_camera(engine, tmp_path):
+    a, b = (engine.fake_cameras.by_device(d) for d in ("cam-a", "cam-b"))
+    assert a.adjusted == []
+    controls = engine.adjust_camera(0, {"exposure": 150, "gain": 20})
+    assert [(c.name, c.value, c.automatic) for c in controls] == [("exposure", 150, False), ("gain", 20, None)]
+    engine.adjust_camera(0, {"exposure": None})
+    assert a.adjusted == [({"exposure": 150, "gain": 20}, set()), ({"gain": 20}, {"exposure"})]
+    assert b.adjusted == []
+    assert load(tmp_path / "data" / "settings.toml").adjustments == {"cam-a": {"gain": 20}}
+
+    # They belong to the camera, whatever its slot, and are applied when it's opened again.
+    settings = engine.settings
+    engine.update_settings(replace(settings, cameras=("cam-b", "cam-a", "")))
+    assert engine.fake_cameras.by_device("cam-a").adjusted == [({"gain": 20}, set())]
+    assert engine.fake_cameras.by_device("cam-b").adjusted == []
+
+    with pytest.raises(SettingsError, match="exposure must be from 3 to 1000"):
+        engine.adjust_camera(1, {"exposure": 5000})
+    with pytest.raises(SettingsError, match="camera 2 has no adjustable focus"):
+        engine.adjust_camera(1, {"focus": None})
+    with pytest.raises(SettingsError, match="whole number"):
+        engine.adjust_camera(1, {"exposure": "long"})
+    with pytest.raises(EngineError, match="no camera 3"):
+        engine.adjust_camera(2, {"exposure": 100})
+    engine.start_recording()
+    with pytest.raises(EngineError, match="stop the Recording"):
+        engine.adjust_camera(1, {"exposure": 100})
+    assert engine.settings.adjustments == {"cam-a": {"gain": 20}}
+
+
+def test_adjusting_a_camera_isnt_a_change_on_the_board(engine, monkeypatch):
+    monkeypatch.setattr("leagueling_darts_autoscore.engine.ADJUST_TIME", 0.5)
+    seen = []
+    engine.on_change(seen.append)
+    time.sleep(0.3)
+    engine.adjust_camera(0, {"exposure": 150})
+    show(engine, with_dart)  # would be a Throw at any other time
+    time.sleep(1.2)
+    assert seen == []
+    show(engine, lambda image: cv2.flip(with_dart(cv2.flip(image, 1)), 1))
+    wait_for(lambda: seen)  # detecting again
+    assert seen[0].kind == ChangeKind.THROW
+
+
+def test_recent_changes_dont_keep_their_images(engine):
+    seen = []
+    engine.on_change(lambda change: seen.append(weakref.ref(change.before.frames[0].image)))
+    time.sleep(0.3)
+    show(engine, with_dart)
+    wait_for(lambda: engine.status()["changes"])
+    wait_for(lambda: gc.collect() is not None and seen[0]() is None)

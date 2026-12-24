@@ -53,10 +53,11 @@ Open `http://<computer>:8080/` from a phone or laptop on the same network, using
 1. **Choose the admin password straight away.** Until one is set, whoever opens the interface first gets to choose it.
 2. Set the **Board number**.
 3. Assign the three **cameras**. They're listed by name and the USB port they're plugged into. Check the live images to see which camera is which.
-4. Choose the **camera resolution**. 1280×720 is the default; use a lower one only if a camera can't keep up.
-5. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
-6. Leave **Compact Recordings when they stop** on, unless you need every recorded frame.
-7. Check each camera's **Calibration**: the green lines over its image should follow the board's wires and rings. With a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), the cameras calibrate themselves; press **Calibrate now** after moving a camera. Without one, or if the lines are off, use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off if you want to keep that.
+4. Leave the **camera resolution** at 1280×720, the full resolution of the OV9732 cameras in Autodarts-compatible rigs. Images are used at that resolution everywhere, so a lower one costs precision. Cameras are read 10 times a second: choose a lower resolution only if a camera stays well below 10 fps, which is shown under its image. After changing it, the cameras are calibrated afresh; a Calibration made by hand has to be made again.
+5. **Adjust the image** of each camera, with the lighting as it is during play and nobody in front of the board. Webcams keep adjusting exposure, white balance and focus by themselves, which makes the image change when nothing on the board did, and makes the cameras look different from each other. Under each camera, press **Adjust image**, wait until the image looks right, and press **Keep as it is now**. Then correct what's needed: the wires and a dart's point should be sharp, white areas shouldn't be washed out, and white should look the same in every camera. A shorter exposure with more light is better than a longer one, and one close to 100 ms leaves a camera too little time for 10 frames per second. What can be adjusted depends on the camera. Do this before making Recordings: cameras can't be adjusted while recording.
+6. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
+7. Leave **Compact Recordings when they stop** on, unless you need every recorded frame.
+8. Check each camera's **Calibration**: the green lines over its image should follow the board's wires and rings. With a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), the cameras calibrate themselves; press **Calibrate now** after moving a camera. Without one, or if the lines are off, use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off if you want to keep that.
 
 Settings take effect straight away, without a restart.
 

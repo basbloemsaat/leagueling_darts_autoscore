@@ -86,6 +86,7 @@ class FakeCamera:
         self.image = board(hash(device) % 1000)
         self.number = 0
         self.closed = False
+        self.adjusted = []
         self.lock = threading.Lock()
 
     def latest(self):
@@ -100,6 +101,16 @@ class FakeCamera:
 
         h, w = self.image.shape[:2]
         return CameraStatus(self.device, CameraState.STOPPED if self.closed else CameraState.RUNNING, w, h, 30.0)
+
+    def controls(self):
+        from leagueling_darts_autoscore.controls import Control
+
+        fixed = self.adjusted[-1][0] if self.adjusted else {}
+        return [Control("exposure", 3, 1000, 1, 250, fixed.get("exposure", 120), "exposure" not in fixed),
+                Control("gain", 0, 100, 1, 10, fixed.get("gain", 10))]
+
+    def adjust(self, values, reset=()):
+        self.adjusted.append((dict(values), set(reset)))
 
     def close(self):
         self.closed = True

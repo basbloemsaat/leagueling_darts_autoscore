@@ -5,7 +5,15 @@ import cv2
 import numpy as np
 import pytest
 
-from leagueling_darts_autoscore.camera import CameraState, OpenCVCamera, _port, check_device, list_devices, open_camera
+from leagueling_darts_autoscore.camera import (
+    CameraState,
+    OpenCVCamera,
+    ThreadedCamera,
+    _port,
+    check_device,
+    list_devices,
+    open_camera,
+)
 from leagueling_darts_autoscore.synthetic import SyntheticBoard, SyntheticCamera
 
 
@@ -119,3 +127,99 @@ def test_synthetic_cameras_see_the_board_from_different_sides():
     finally:
         for c in cameras:
             c.close()
+
+
+def test_adjustments_are_applied_when_a_camera_is_opened_and_when_they_change():
+    applied = []
+
+    class Adjustable(ThreadedCamera):
+        fail = False
+
+        def _open(self):
+            pass
+
+        def _read(self):
+            time.sleep(0.01)
+            if self.fail:
+                self.fail = False
+                raise OSError("unplugged")
+            return np.zeros((4, 4, 3), np.uint8)
+
+        def _apply(self, values, reset):
+            applied.append((dict(values), set(reset)))
+
+    camera = Adjustable("x", (4, 4))
+    try:
+        assert wait_for(lambda: camera.latest() is not None)
+        assert applied == []  # a camera nobody adjusted is left alone
+        camera.adjust({"focus": 5, "gain": 3})
+        camera.adjust({"gain": 3}, reset=["exposure"])
+        assert applied == [({"focus": 5, "gain": 3}, set()), ({"gain": 3}, {"focus", "exposure"})]
+        camera.fail = True
+        assert wait_for(lambda: len(applied) == 3)  # opened again
+        assert applied[2] == ({"gain": 3}, set())
+    finally:
+        camera.close()
+
+
+def test_the_synthetic_board_can_be_adjusted():
+    camera = SyntheticCamera("synthetic:adjust", (320, 240), SyntheticBoard())
+    try:
+        assert wait_for(lambda: camera.latest() is not None)
+        normal = camera.latest().image.mean()
+        camera.adjust({"exposure": 50})
+        assert {c.name: (c.value, c.automatic) for c in camera.controls()} == {
+            "exposure": (50, False), "brightness": (0, None)}
+        assert wait_for(lambda: camera.latest().image.mean() < normal / 2)
+    finally:
+        camera.close()
+
+
+class FakeCapture:
+    """A camera that gives 50 frames per second, whatever it's asked for."""
+
+    def __init__(self, *args):
+        self.asked = {}
+        self.grabbed = self.decoded = 0
+        self.unplugged = False
+
+    def isOpened(self):
+        return True
+
+    def set(self, prop, value):
+        self.asked[prop] = value
+
+    def get(self, prop):
+        return self.asked.get(prop, 0)
+
+    def grab(self):
+        time.sleep(0.02)
+        self.grabbed += 1
+        return not self.unplugged
+
+    def retrieve(self):
+        self.decoded += 1
+        return True, np.full((4, 4, 3), self.grabbed % 256, np.uint8)
+
+    def release(self):
+        pass
+
+
+def test_only_as_many_frames_as_are_used_are_decoded(monkeypatch):
+    capture = FakeCapture()
+    monkeypatch.setattr(cv2, "VideoCapture", lambda *args: capture)
+    monkeypatch.setattr("leagueling_darts_autoscore.camera.check_device", lambda path: None)
+    camera = open_camera("/dev/video0", (1280, 720))
+    try:
+        assert wait_for(lambda: camera.latest() is not None)
+        assert capture.asked[cv2.CAP_PROP_FPS] == 10
+        assert (capture.asked[cv2.CAP_PROP_FRAME_WIDTH], capture.asked[cv2.CAP_PROP_FRAME_HEIGHT]) == (1280, 720)
+        time.sleep(1.5)
+        assert 10 <= capture.decoded <= 18  # 16 at 10 per second, of about 75
+        assert capture.grabbed > 2 * capture.decoded
+        assert capture.grabbed - int(camera.latest().image[0, 0, 0]) <= 6  # never an old frame
+        capture.unplugged = True
+        assert wait_for(lambda: camera.status().state == CameraState.ERROR)
+        assert camera.status().error == "stopped delivering frames"
+    finally:
+        camera.close()

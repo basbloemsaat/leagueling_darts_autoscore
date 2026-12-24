@@ -171,9 +171,7 @@ def test_preview(client, engine):
     assert status == 200
     assert headers["Content-Type"] == "image/jpeg"
     image = cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR)
-    assert image.shape == (480, 640, 3)
-    _, _, body = client.request("GET", "/api/cameras/2/preview.jpg?width=320")
-    assert cv2.imdecode(np.frombuffer(body, np.uint8), cv2.IMREAD_COLOR).shape == (240, 320, 3)
+    assert image.shape == (480, 640, 3)  # at full resolution
     assert client.json("GET", "/api/cameras/3/preview.jpg")[0] == 503  # no camera assigned
     assert client.json("GET", "/api/cameras/4/preview.jpg")[0] == 404
 
@@ -260,3 +258,23 @@ def test_calibration(client, engine):
 
     status, data = client.json("POST", "/api/calibration")
     assert status == 409 and "no keypoint model" in data["error"]
+
+
+def test_adjusting_a_camera(client, engine):
+    path = "/api/cameras/1/adjustments"
+    status, controls = client.json("GET", path)
+    assert status == 200
+    assert controls[0] == {"name": "exposure", "minimum": 3, "maximum": 1000, "step": 1, "default": 250, "value": 120,
+                           "automatic": True}
+    assert client.json("PUT", path, {"exposure": 150})[0] == 401
+    client.admin()
+    status, controls = client.json("PUT", path, {"exposure": 150})
+    assert status == 200 and (controls[0]["value"], controls[0]["automatic"]) == (150, False)
+    # Saving the settings form, which knows nothing of adjustments, leaves them alone.
+    assert client.json("PUT", "/api/settings", {"board_number": 8})[0] == 200
+    assert engine.settings.adjustments == {"cam-a": {"exposure": 150}}
+    assert client.json("PUT", path, {"exposure": 9999})[0] == 400
+    assert client.json("PUT", path, {"zoom": 1})[0] == 400
+    assert client.json("PUT", path, [1])[0] == 400
+    assert client.json("GET", "/api/cameras/3/adjustments")[0] == 409
+    assert client.json("GET", "/api/cameras/4/adjustments")[0] == 404

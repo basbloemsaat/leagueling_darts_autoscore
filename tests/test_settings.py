@@ -98,3 +98,17 @@ def test_automatic_calibration_can_be_switched_off(tmp_path):
         Settings.from_dict({"calibration": {"automatic": "yes"}})
     with pytest.raises(SettingsError, match=r"unknown setting in \[calibration\]: manual"):
         Settings.from_dict({"calibration": {"manual": True}})
+
+
+def test_camera_adjustments(tmp_path):
+    path = tmp_path / "settings.toml"
+    device = "/dev/v4l/by-path/pci-0000:00:14.0-usb-0:2:1.0-video-index0"
+    settings = Settings(adjustments={device: {"exposure": 150, "focus": 0}, "/dev/video1": {}})
+    save(path, settings)
+    assert load(path) == settings
+    assert load(path).adjustments == {device: {"exposure": 150, "focus": 0}}
+    assert Settings.from_dict({"board_number": 2}, base=settings).adjustments == settings.adjustments
+    assert "adjustments" not in Settings().to_dict()["cameras"]
+    for bad in ("bright", {device: 5}, {device: {"zoom": 3}}, {device: {"focus": 1.5}}, {device: {"focus": True}}):
+        with pytest.raises(SettingsError):
+            Settings.from_dict({"cameras": {"adjustments": bad}})

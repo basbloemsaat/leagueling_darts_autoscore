@@ -88,7 +88,7 @@ The live engine sees 10 frames per second, so `t_before` and `t_after` don't alw
 
 ## Compacting
 
-The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that usually takes seconds, and a few minutes for hours of play on a Raspberry Pi. A Recording that wasn't compacted, because it was made with the setting off, or stopped because leagueling darts autoscore stopped, or was interrupted, has a **Compact** button in the web interface. Compacting is safe to interrupt: if leagueling darts autoscore stops while compacting, the Recording is left as it was.
+The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that takes seconds for a short one, and can take several minutes per hour of play on a Raspberry Pi. A Recording that wasn't compacted, because it was made with the setting off, or stopped because leagueling darts autoscore stopped, or was interrupted, has a **Compact** button in the web interface. Compacting is safe to interrupt: if leagueling darts autoscore stops while compacting, the Recording is left as it was.
 
 Downloaded Recordings can be compacted with the `compact` command, too:
 

@@ -16,6 +16,7 @@ import logging
 import os
 import threading
 import time
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -25,6 +26,7 @@ from typing import NamedTuple, Protocol
 import cv2
 import numpy as np
 
+from leagueling_darts_autoscore.controls import Control, V4L2Controls
 from leagueling_darts_autoscore.settings import SYNTHETIC_DEVICE
 
 log = logging.getLogger(__name__)
@@ -32,7 +34,10 @@ log = logging.getLogger(__name__)
 RETRY_DELAY = 2.0
 """Seconds between attempts to (re)open a camera that failed."""
 
-REQUESTED_FPS = 30
+CAPTURE_FPS = 10.0
+"""Frames per second taken from a camera device: as many as the engine looks
+at. More would only take USB bandwidth and time to decode, which are better
+spent on using every image at full resolution (ADR 0012)."""
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -82,12 +87,22 @@ class Camera(Protocol):
 
     def status(self) -> CameraStatus: ...
 
+    def controls(self) -> list[Control]:
+        """What can be adjusted about its image, as it is now. Raises OSError if the camera can't say."""
+        ...
+
+    def adjust(self, values: Mapping[str, int], reset: Iterable[str] = ()) -> None:
+        """Fixes these adjustments, also when the camera is reopened. Those in
+        ``reset``, and those fixed before but not now, go back to the camera."""
+        ...
+
     def close(self) -> None: ...
 
 
 class ThreadedCamera:
     """Base class: reads frames in a background thread, reopening the source
-    after failures. Subclasses implement ``_open``, ``_read`` and ``_release``."""
+    after failures. Subclasses implement ``_open``, ``_read`` and ``_release``,
+    and ``controls`` and ``_apply`` if the image can be adjusted."""
 
     def __init__(self, device: str, resolution: tuple[int, int]) -> None:
         self.device = device
@@ -98,6 +113,9 @@ class ThreadedCamera:
         self._error: str | None = None
         self._fps: float | None = None
         self._count = 0
+        self._adjustments: dict[str, int] = {}
+        self._adjust_lock = threading.Lock()
+        """Held while adjusting, so the latest adjustments are also the last ones applied."""
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name=f"camera {device}", daemon=True)
         self._thread.start()
@@ -112,6 +130,26 @@ class ThreadedCamera:
             height, width = frame.image.shape[:2] if frame is not None else (None, None)
             return CameraStatus(self.device, self._state, width, height, self._fps, self._error)
 
+    def controls(self) -> list[Control]:
+        return []
+
+    def adjust(self, values: Mapping[str, int], reset: Iterable[str] = ()) -> None:
+        with self._adjust_lock:
+            removed = (self._adjustments.keys() | set(reset)) - values.keys()
+            self._adjustments = dict(values)
+            self._try_apply(removed)
+
+    def _try_apply(self, reset: Iterable[str] = ()) -> None:
+        if not self._adjustments and not reset:
+            return  # never touch a camera nobody adjusted
+        try:
+            self._apply(self._adjustments, reset)
+        except OSError as e:  # not connected, say: it's done when the camera is opened
+            log.warning("camera %s: can't be adjusted now: %s", self.device, e)
+
+    def _apply(self, values: Mapping[str, int], reset: Iterable[str]) -> None:
+        pass
+
     def close(self) -> None:
         self._stop.set()
         self._thread.join(timeout=5)
@@ -123,6 +161,8 @@ class ThreadedCamera:
         while not self._stop.is_set():
             try:
                 self._open()
+                with self._adjust_lock:
+                    self._try_apply()
                 while not self._stop.is_set():
                     self._publish(self._read())
             except Exception as e:  # noqa: BLE001 - any failure means: try again later
@@ -168,9 +208,20 @@ class OpenCVCamera(ThreadedCamera):
     def __init__(self, device: str, resolution: tuple[int, int]) -> None:
         self._capture: cv2.VideoCapture | None = None
         self._is_file = not device.startswith("/dev/") and not device.isdigit()
-        self._frame_interval = 0.0
+        self._frame_interval = 1 / CAPTURE_FPS
         self._next_frame = 0.0
         super().__init__(device, resolution)
+
+    @property
+    def _path(self) -> str:
+        return f"/dev/video{self.device}" if self.device.isdigit() else self.device
+
+    def controls(self) -> list[Control]:
+        return [] if self._is_file else V4L2Controls(self._path).read()
+
+    def _apply(self, values: Mapping[str, int], reset: Iterable[str]) -> None:
+        if not self._is_file:
+            V4L2Controls(self._path).apply(values, reset)
 
     def _open(self) -> None:
         if self._is_file:
@@ -178,21 +229,21 @@ class OpenCVCamera(ThreadedCamera):
                 raise OSError(f"no such device or video file: {self.device}")
             capture = cv2.VideoCapture(self.device)
         else:
-            check_device(f"/dev/video{self.device}" if self.device.isdigit() else self.device)
+            check_device(self._path)
             capture = cv2.VideoCapture(int(self.device) if self.device.isdigit() else self.device, cv2.CAP_V4L2)
         self._capture = capture
         if not capture.isOpened():
             raise OSError("could not open")
         if self._is_file:
-            fps = capture.get(cv2.CAP_PROP_FPS) or REQUESTED_FPS
+            fps = capture.get(cv2.CAP_PROP_FPS) or CAPTURE_FPS
             self._frame_interval = 1 / fps
             self._next_frame = time.monotonic()
         else:
-            # USB 2 webcams only reach 720p at 30 fps with MJPEG.
+            # USB 2 has no room for three cameras at 720p uncompressed.
             capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.resolution[0])
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.resolution[1])
-            capture.set(cv2.CAP_PROP_FPS, REQUESTED_FPS)
+            capture.set(cv2.CAP_PROP_FPS, CAPTURE_FPS)
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             actual = (int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)), int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)))
             if actual != tuple(self.resolution):
@@ -211,7 +262,16 @@ class OpenCVCamera(ThreadedCamera):
                 self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ok, image = self._capture.read()
         else:
-            ok, image = self._capture.read()
+            # Many cameras can't go as slow as asked for. The frames in between
+            # are fetched, to stay up to date, but not decoded.
+            while ok := self._capture.grab():
+                now = time.monotonic()
+                if now >= self._next_frame - 0.01 or self._stop.is_set():
+                    self._next_frame = max(self._next_frame + self._frame_interval, now)
+                    break
+            image = None
+            if ok:
+                ok, image = self._capture.retrieve()
         if not ok or image is None:
             raise OSError("stopped delivering frames")
         if image.ndim == 2:
