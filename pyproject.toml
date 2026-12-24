@@ -24,8 +24,10 @@ dev = ["pytest>=8"]
 train = ["ultralytics>=8.3", "onnx>=1.16", "onnxslim>=0.1.40"]
 
 [build-system]
-requires = ["uv_build>=0.13.15,<0.14.0"]
-build-backend = "uv_build"
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.hooks.custom]  # hatch_build.py: stores the latest commit in the package
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

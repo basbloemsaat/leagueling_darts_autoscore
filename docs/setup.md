@@ -93,6 +93,8 @@ sudo systemctl daemon-reload
 sudo systemctl restart leagueling_darts_autoscore
 ```
 
+The top of the web interface shows the date and time of the latest commit in the software that's running. After updating, it should be that of `git log -1`.
+
 ## Uninstalling
 
 ```sh

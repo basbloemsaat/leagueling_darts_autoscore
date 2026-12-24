@@ -79,6 +79,7 @@
 <header>
   <h1>leagueling darts autoscore <span id="board" class="muted"></span></h1>
   <span id="health" class="pill">connecting…</span>
+  <span id="commit" class="small muted"></span>
   <span class="spacer"></span>
   <div id="admin"></div>
 </header>
@@ -679,6 +680,8 @@ $("#adjust-dialog").addEventListener("close", () => { adjusting = null; });
 function render() {
   if (!cameraCards.length) buildCameras(status.cameras.length);
   $("#board").textContent = `Board ${status.board_number}`;
+  $("#commit").textContent = status.commit ? `Latest commit: ${dateTime(status.commit.time)}` : "";
+  $("#commit").title = status.commit ? `${status.commit.hash.slice(0, 7)}, ${status.commit.time}` : "";
   const running = status.cameras_running, assigned = status.cameras.filter(c => c.state !== "unassigned").length;
   const health = $("#health");
   health.textContent = assigned ? `${running} of ${assigned} cameras running` : "no cameras assigned";

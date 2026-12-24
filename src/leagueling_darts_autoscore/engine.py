@@ -27,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from leagueling_darts_autoscore._commit import latest_commit
 from leagueling_darts_autoscore._version import __version__
 from leagueling_darts_autoscore.calibration import Pixel
 from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration, ModelLoader
@@ -176,6 +177,7 @@ class Engine:
         self._listeners: list[Callable[[Change], None]] = []
         self._processing_fps: float | None = None
         self._started_at = time.monotonic()
+        self._commit = latest_commit()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._compactor: Compactor | None = None
@@ -684,6 +686,7 @@ class Engine:
         fps = self._processing_fps
         return {
             "version": __version__,
+            "commit": self._commit,
             "board_number": settings.board_number,
             "uptime": round(time.monotonic() - self._started_at),
             "cameras": camera_status,
