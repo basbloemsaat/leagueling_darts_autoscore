@@ -61,6 +61,7 @@ def test_info(client):
     status, info = client.json("GET", "/api/recordings/board3-a")
     assert status == 200
     assert info["slots"] == 3
+    assert info["point_diameter"] == 2.0  # the page draws the circle this wide
     assert info["frames"]["count"] == 12 and info["frames"]["t"][4] == 1.0
     assert info["frames"]["numbers"] == list(range(1, 13)) and not info["compacted"]
     assert info["frames"]["missing"] == [[], [], list(range(1, 13))]

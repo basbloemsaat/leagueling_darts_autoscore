@@ -22,6 +22,10 @@ from typing import NamedTuple
 
 from leagueling_darts_autoscore.score import BULL, Bed, Score
 
+POINT_DIAMETER = 2.0
+"""Thickness of a steel dart's point, in mm. Where it enters the board is a
+circle this wide, not a spot; a dart's position is the middle of it (ADR 0013)."""
+
 SEGMENTS = (20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5)
 """The Segments clockwise from the top of the board."""
 

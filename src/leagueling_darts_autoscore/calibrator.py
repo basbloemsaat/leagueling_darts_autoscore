@@ -62,7 +62,8 @@ def calibrate_image(model: KeypointModel, image: np.ndarray) -> tuple[list[Pixel
     points found, and the Calibration fitted to those that agree. Raises
     CalibrationError, with a message meant for a person, if it can't be done."""
     points = model.find(image).calibration_pixels(POINT_CONFIDENCE)
-    return points, fit(points, tolerance(image.shape[1]), MIN_POINTS)
+    height, width = image.shape[:2]
+    return points, fit(points, tolerance(width), MIN_POINTS, (width, height))
 
 
 class Source:
@@ -93,7 +94,7 @@ class CameraCalibration:
                     size: tuple[int, int], when: datetime | None = None) -> CameraCalibration:
         """Raises CalibrationError if the points used don't make a Calibration."""
         chosen = [p if u else None for p, u in zip(points, used, strict=True)]
-        calibration = Calibration.from_points(chosen)
+        calibration = Calibration.from_points(chosen, size)
         errors = [r for r in calibration.residuals(chosen) if r is not None]
         residual = float(np.sqrt(np.mean(np.square(errors)))) if errors else 0.0
         return cls(calibration, source, when or datetime.now(UTC), tuple(points), tuple(used), residual, device,
@@ -110,6 +111,7 @@ class CameraCalibration:
             "used": list(self.used),
             "residual": round(self.residual, 2),
             "matrix": self.calibration.to_json(),
+            "lens": None if self.calibration.lens is None else self.calibration.lens.to_json(),
         }
 
     @classmethod

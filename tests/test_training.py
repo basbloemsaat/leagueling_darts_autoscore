@@ -1,12 +1,13 @@
 import math
+from dataclasses import replace
 
 import cv2
 import numpy as np
 import pytest
-from test_calibration import VIEW, seen
+from test_calibration import LENS, VIEW, seen, seen_through
 from test_dataset import POINTS, make
 
-from leagueling_darts_autoscore.calibration import Calibration
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration
 from leagueling_darts_autoscore.keypoints import Keypoint, Keypoints
 from leagueling_darts_autoscore.training import CheckResult, TrainingError, calibration_error, check, input_size
 
@@ -46,6 +47,27 @@ def test_check_measures_tips_and_calibration_against_the_labels(tmp_path):
 
     shifted = check(ShiftedModel(shift=4), recording, include=lambda frame: frame > 2)
     assert shifted.images == 3 and min(shifted.calibration_errors) > 1
+
+
+def test_check_compares_with_a_calibration_that_is_corrected_for_the_lens(tmp_path, monkeypatch):
+    from leagueling_darts_autoscore import training
+
+    bent = [seen_through(LENS, p) for p in CALIBRATION_POINTS]
+    recording = make(tmp_path)
+    recording.put_calibration(0, {"frame": 1, "points": [list(p) for p in bent]})
+
+    class Model:
+        name = "bent"
+
+        def find(self, image):
+            return Keypoints((), tuple(Keypoint(x, y, 0.9) for x, y in bent))
+
+    assert max(check(Model(), recording).calibration_errors) < 0.01
+    # An engine that ignored the lens would be seen to be off.
+    real = training.calibrate_image
+    monkeypatch.setattr(training, "calibrate_image", lambda model, image: (
+        None, replace(real(model, image)[1], calibration=Calibration.from_points(bent))))
+    assert min(check(Model(), recording).calibration_errors) > 1
 
 
 def test_check_result_lines():

@@ -73,7 +73,7 @@
   <main>
     <div id="help" hidden>
       <table class="small">
-        <tr><td><b>Click</b></td><td>put the tip of the selected dart there (drag to pan, scroll to zoom)</td></tr>
+        <tr><td><b>Click</b></td><td>put the circle where the point of the selected dart enters the board (drag to pan, scroll to zoom)</td></tr>
         <tr><td><b>Right-click</b></td><td>the tip can't be seen in this camera</td></tr>
         <tr><td><kbd>Enter</kbd> or Confirm</td><td>take the Score as typed, or as suggested, and go to the next change still to do</td></tr>
         <tr><td>Score</td><td><kbd>t20</kbd> treble, <kbd>d20</kbd> double, <kbd>o20</kbd> outer single, <kbd>i20</kbd> inner single,
@@ -86,8 +86,10 @@
       </table>
       <p class="small muted">The suggested Score comes from the tips you clicked and each camera's Calibration. Check it against
         the image yourself, especially near a wire: what you enter is the truth the engine is measured against.
-        Hollow circles show where the cameras together put the tip. ⚠ marks a dart that the cameras put more than 4 mm apart:
-        a tip is misplaced, or a Calibration is off. Grey crosses are darts that were already in the board.</p>
+        The circle at the cursor is as wide as a dart's point, seen from that camera: fit it around the point where it enters
+        the board. Its far side is hidden behind the point. Without a Calibration there's only a cross.
+        Dashed circles show where the cameras together put the tip. ⚠ marks a dart that the cameras put more than 4 mm apart:
+        a tip is misplaced, or a Calibration is off. Grey circles are darts that were already in the board.</p>
     </div>
 
     <div class="bar" id="change-bar">
@@ -187,6 +189,7 @@ let returnTo = 0;          // where to go back to when adding a missed change is
 let saving = Promise.resolve();
 let edits = 0;
 const cameras = [];
+const pointers = [];       // per camera slot: where the cursor is in its image; null if it isn't
 
 // Utilities
 
@@ -711,11 +714,41 @@ function project({ matrix, lens }, [x, y]) {
   return [cx + dx * bend, cy + dy * bend];
 }
 
+// The opposite: where on the board, in mm, a spot in the image is.
+function unproject({ matrix: m, lens }, [px, py]) {
+  if (lens) {
+    const [cx, cy] = lens.centre, dx = px - cx, dy = py - cy;
+    const divisor = 1 + lens.k * (dx * dx + dy * dy) / (lens.scale * lens.scale);
+    if (divisor <= 0) return null;
+    px = cx + dx / divisor;
+    py = cy + dy / divisor;
+  }
+  // Solve (m[0] - px m[2]) . (x, y, 1) = 0 and (m[1] - py m[2]) . (x, y, 1) = 0.
+  const [a, b, c] = m[0].map((v, i) => v - px * m[2][i]), [d, e, f] = m[1].map((v, i) => v - py * m[2][i]);
+  const determinant = a * e - b * d;
+  if (Math.abs(determinant) < 1e-12) return null;
+  const x = (b * f - c * e) / determinant, y = (c * d - a * f) / determinant;
+  return m[2][0] * x + m[2][1] * y + m[2][2] > 1e-12 ? [x, y] : null;
+}
+
+// The circle where a dart's point enters the board, as it's seen in the image, if its middle is at p.
+function pointCircle(calibration, p, diameter) {
+  const middle = unproject(calibration, p);
+  if (!middle) return null;
+  const circle = [];
+  for (let a = 0; a < 360; a += 15) {
+    const angle = a * Math.PI / 180;
+    circle.push(project(calibration, [middle[0] + diameter / 2 * Math.sin(angle), middle[1] + diameter / 2 * Math.cos(angle)]));
+  }
+  return circle.every(q => q) ? circle : null;
+}
+
 // Drawing
 
 function drawCamera(camera) {
   if (!isShown(camera)) return;
   const canvas = camera.canvas;
+  canvas.style.cursor = showsPointer(camera) ? "none" : "";
   const [w, h, ratio] = canvasSize(camera);
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   const g = canvas.getContext("2d");
@@ -781,6 +814,37 @@ function cross(g, x, y, size, colour, width) {
   }
 }
 
+// Marks a tip: the circle where the point enters the board, with lines pointing at it from outside so it's easy to
+// find and what's inside stays visible. Just a cross if there's no Calibration.
+function drawTip(g, camera, p, size, colour, width) {
+  const calibration = calibrationAt(camera.slot, draft.after);
+  const circle = calibration && pointCircle(calibration, p, rec.point_diameter);
+  const [x, y] = toCanvas(camera, p);
+  if (!circle) { cross(g, x, y, size, colour, width); return; }
+  const outline = circle.map(q => toCanvas(camera, q));
+  const reach = (axis) => Math.max(...outline.map(q => Math.abs(q[axis] - [x, y][axis])));
+  const gap = 3 * width, rx = reach(0) + gap, ry = reach(1) + gap;
+  for (const [stroke, extra] of [["#000", 2], [colour, 0]]) {
+    g.strokeStyle = stroke;
+    g.lineWidth = width + extra;
+    g.beginPath();
+    g.moveTo(x - rx - size, y); g.lineTo(x - rx, y);
+    g.moveTo(x + rx, y); g.lineTo(x + rx + size, y);
+    g.moveTo(x, y - ry - size); g.lineTo(x, y - ry);
+    g.moveTo(x, y + ry); g.lineTo(x, y + ry + size);
+    g.stroke();
+  }
+  g.lineWidth = width;
+  g.beginPath();
+  outline.forEach((q, i) => i ? g.lineTo(...q) : g.moveTo(...q));
+  g.closePath();
+  g.stroke();
+}
+
+// Whether the circle is shown at the cursor, instead of the cursor.
+const showsPointer = (camera) => !!(pointers[camera.slot] && camera.image && draft && !calibrating &&
+  shownView(camera.row) !== "before" && calibrationAt(camera.slot, draft.after));
+
 function drawTips(g, camera, ratio) {
   if (!draft || shownView(camera.row) === "before") return;
   const slot = camera.slot;
@@ -791,10 +855,11 @@ function drawTips(g, camera, ratio) {
     const tip = dart.tips[slot];
     if (!Array.isArray(tip)) continue;
     const [x, y] = toCanvas(camera, tip);
-    cross(g, x, y, 7 * ratio, "#aaa", ratio);
+    drawTip(g, camera, tip, 5 * ratio, "#aaa", ratio);
     g.fillStyle = "#ccc";
     g.fillText(scoreText(dart), x + 8 * ratio, y - 6 * ratio);
   }
+  if (showsPointer(camera)) drawTip(g, camera, pointers[slot], 5 * ratio, "#fff", ratio);
   if (draft.kind !== "throw") return;
   draft.throws.forEach((t, i) => {
     const derived = derivedThrow(i);
@@ -810,7 +875,7 @@ function drawTips(g, camera, ratio) {
     const tip = t.tips[slot];
     if (!Array.isArray(tip)) return;
     const [x, y] = toCanvas(camera, tip);
-    cross(g, x, y, 12 * ratio, i === active ? "#ffd33d" : "#3dd6ff", 1.5 * ratio);
+    drawTip(g, camera, tip, 8 * ratio, i === active ? "#ffd33d" : "#3dd6ff", ratio);
     if (draft.throws.length > 1) {
       g.fillStyle = i === active ? "#ffd33d" : "#3dd6ff";
       g.fillText(String(i + 1), x + 6 * ratio, y + 14 * ratio);
@@ -857,7 +922,12 @@ function attachPointer(camera) {
   });
   canvas.addEventListener("pointermove", (e) => {
     if (!camera.image) return;
-    if (!down) { hover(camera, e); return; }
+    if (!down) {
+      pointers[camera.slot] = toImage(camera, e);
+      if (!calibrating) drawSlot(camera.slot);
+      hover(camera, e);
+      return;
+    }
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (Math.hypot(dx, dy) > 4) down.moved = true;
     if (!down.moved) return;
@@ -869,6 +939,7 @@ function attachPointer(camera) {
       drawSlot(camera.slot);
       return;
     }
+    pointers[camera.slot] = null;
     const ratio = window.devicePixelRatio || 1;
     camera.zoom.x = down.zoom.x - dx * ratio / camera.zoom.scale;
     camera.zoom.y = down.zoom.y - dy * ratio / camera.zoom.scale;
@@ -885,7 +956,12 @@ function attachPointer(camera) {
     else if (button === 0) setTip(camera.slot, [round1(p[0]), round1(p[1])]);
     else if (button === 2) setTip(camera.slot, "hidden");
   });
-  canvas.addEventListener("pointerleave", () => { camera.hover = null; renderCameraHead(camera); });
+  canvas.addEventListener("pointerleave", () => {
+    camera.hover = null;
+    pointers[camera.slot] = null;
+    renderCameraHead(camera);
+    if (camera.image) drawSlot(camera.slot);
+  });
   canvas.addEventListener("wheel", (e) => {
     if (!camera.image) return;
     e.preventDefault();

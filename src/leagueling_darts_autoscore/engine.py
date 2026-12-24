@@ -13,8 +13,9 @@ import logging
 import shutil
 import threading
 import time
-from collections import deque
-from collections.abc import Callable, Collection, Mapping
+from collections import Counter, deque
+from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -139,6 +140,11 @@ class Engine:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._compactor: Compactor | None = None
+        self._files_lock = threading.Lock()
+        """Held while a Recording is deleted, or while starting to download or
+        compact one, so those never get in each other's way."""
+        self._downloads: Counter[str] = Counter()
+        """How many downloads of each Recording are under way."""
         if model_loader is None:
             found = find_model(data_dir, model_path)
             if found is not None:
@@ -411,25 +417,30 @@ class Engine:
     def _finish_recording(self, recorder: Recorder) -> None:
         recorder.stop()
         with self._lock:
-            if self._recorder is recorder:
-                self._recorder = None
-        if self.settings.compact_recordings and self._compactor is not None:
-            self._compactor.submit(recorder.name)
+            if self._recorder is not recorder:
+                return  # another thread finished it
+            # Before letting go of it, so it can't be downloaded or deleted in between.
+            if self._settings.compact_recordings and self._compactor is not None:
+                self._compactor.submit(recorder.name)
+            self._recorder = None
 
     def compact_recording(self, name: str) -> None:
         """Compacts a Recording in the background, also one that was interrupted."""
-        with self._lock:
-            if self._recorder is not None and self._recorder.name == name:
-                raise EngineError("stop the Recording before compacting it")
-        try:
-            find(self.recordings_dir, name)
-        except RecordingError as e:
-            raise NotFound(str(e)) from None
-        if self._compactor is None:
-            raise EngineError("the engine isn't running")
-        # Only the Recording being made can be unfinished on purpose, so any
-        # other one without a proper end was interrupted.
-        self._compactor.submit(name, force=True)
+        with self._files_lock:
+            with self._lock:
+                if self._recorder is not None and self._recorder.name == name:
+                    raise EngineError("stop the Recording before compacting it")
+            if self._downloads[name]:
+                raise EngineError("the Recording is being downloaded; compact it once that's done")
+            try:
+                find(self.recordings_dir, name)
+            except RecordingError as e:
+                raise NotFound(str(e)) from None
+            if self._compactor is None:
+                raise EngineError("the engine isn't running")
+            # Only the Recording being made can be unfinished on purpose, so any
+            # other one without a proper end was interrupted.
+            self._compactor.submit(name, force=True)
 
     def compacting(self) -> list[str]:
         """Recordings being compacted, or waiting for it."""
@@ -449,16 +460,33 @@ class Engine:
         except RecordingError as e:
             raise NotFound(str(e)) from None
 
-    def delete_recording(self, name: str) -> None:
-        with self._lock:
-            if self._recorder is not None and self._recorder.name == name:
-                raise EngineError("stop the Recording before deleting it")
-        if name in self.compacting():
-            raise EngineError("the Recording is being compacted; delete it once that's done")
+    @contextmanager
+    def downloading(self, name: str) -> Iterator[Path]:
+        """Gives the Recording's directory, and keeps it from being deleted or compacted meanwhile."""
+        with self._files_lock:
+            path = self.recording_path(name)
+            self._downloads[name] += 1
         try:
-            delete(self.recordings_dir, name)
-        except RecordingError as e:
-            raise NotFound(str(e)) from None
+            yield path
+        finally:
+            with self._files_lock:
+                self._downloads[name] -= 1
+                if not self._downloads[name]:
+                    del self._downloads[name]
+
+    def delete_recording(self, name: str) -> None:
+        with self._files_lock:
+            with self._lock:
+                if self._recorder is not None and self._recorder.name == name:
+                    raise EngineError("stop the Recording before deleting it")
+            if name in self.compacting():
+                raise EngineError("the Recording is being compacted; delete it once that's done")
+            if self._downloads[name]:
+                raise EngineError("the Recording is being downloaded; delete it once that's done")
+            try:
+                delete(self.recordings_dir, name)
+            except RecordingError as e:
+                raise NotFound(str(e)) from None
         log.info("deleted Recording %s", name)
 
     # Status

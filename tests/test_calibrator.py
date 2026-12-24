@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 import numpy as np
 import pytest
 from conftest import wait_for
-from test_calibration import VIEW, project, seen
+from test_calibration import LENS, VIEW, project, seen, seen_through
 
 from leagueling_darts_autoscore import calibrator as calibrator_module
-from leagueling_darts_autoscore.calibration import CalibrationError
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, CalibrationError
 from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration
 from leagueling_darts_autoscore.camera import Frame, FrameSet
 from leagueling_darts_autoscore.keypoints import Keypoint, Keypoints, ModelError
@@ -257,3 +257,17 @@ def test_a_failure_doesnt_delay_a_calibration_needed_meanwhile(running):
     model.points = seen()
     c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
     wait_for(lambda: c.get(0))
+
+
+def test_the_lens_is_corrected_for(make):
+    points = [seen_through(LENS, p) for p in CALIBRATION_POINTS]
+    c = make(FakeModel(points))
+    c.offer(frames(IMAGE, None, None), DEVICES, automatic=True, still=True)
+    automatic = wait_for(lambda: c.get(0))
+    by_hand = c.set_manual(1, points, "cam-b", (1280, 720))
+    restarted = make()  # reads what was stored
+    for current in (automatic, by_hand, restarted.get(0), restarted.get(1)):
+        assert current.calibration.lens.k == pytest.approx(LENS.k, abs=0.01)
+        assert current.calibration.to_board(*seen_through(LENS, (60, 70))) == pytest.approx((60, 70), abs=0.3)
+    # The web interface needs it to draw the board's lines.
+    assert c.camera_status(0)["current"]["lens"] == automatic.calibration.lens.to_json()

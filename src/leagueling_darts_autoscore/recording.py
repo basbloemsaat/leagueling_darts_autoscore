@@ -9,6 +9,7 @@ down detection.
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import queue
@@ -313,12 +314,34 @@ def delete(root: Path, name: str) -> None:
     shutil.rmtree(find(root, name))
 
 
-def write_tar(directory: Path, out: IO[bytes]) -> None:
-    """Streams the Recording as an uncompressed tar (JPEGs don't compress)."""
-    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
-        for path in sorted(directory.rglob("*")):
-            if path.is_file() and path.suffix != ".tmp":
-                tar.add(path, arcname=f"{directory.name}/{path.relative_to(directory)}", recursive=False)
+class RecordingTar:
+    """A Recording as an uncompressed tar (JPEGs don't compress), whose size
+    is known before it's written."""
+
+    def __init__(self, directory: Path) -> None:
+        self._files: list[tuple[Path, tarfile.TarInfo]] = []
+        size = 2 * tarfile.BLOCKSIZE  # a tar ends with two empty blocks
+        with tarfile.open(fileobj=io.BytesIO(), mode="w", format=tarfile.PAX_FORMAT, dereference=True) as tar:
+            for path in sorted(directory.rglob("*")):
+                if not path.is_file() or path.suffix == ".tmp":
+                    continue
+                info = tar.gettarinfo(path, arcname=f"{directory.name}/{path.relative_to(directory)}")
+                self._files.append((path, info))
+                size += len(info.tobuf(tar.format, tar.encoding, tar.errors))
+                size += _round_up(info.size, tarfile.BLOCKSIZE)
+        self.size = _round_up(size, tarfile.RECORDSIZE)
+        """In bytes."""
+
+    def write(self, out: IO[bytes]) -> None:
+        """Raises OSError if a file is gone, or shorter than it was."""
+        with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+            for path, info in self._files:
+                with open(path, "rb") as f:
+                    tar.addfile(info, f)
+
+
+def _round_up(size: int, unit: int) -> int:
+    return (size + unit - 1) // unit * unit
 
 
 def read_frames(directory: Path) -> Iterator[FrameSet]:

@@ -5,18 +5,19 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
+from conftest import write_recording
 
 from leagueling_darts_autoscore.camera import Frame, FrameSet
 from leagueling_darts_autoscore.change import CameraChange, Change, ChangeKind
 from leagueling_darts_autoscore.recording import (
     Recorder,
     RecordingError,
+    RecordingTar,
     delete,
     find,
     list_recordings,
     read_frames,
     read_info,
-    write_tar,
 )
 
 EPOCH = datetime(2026, 12, 20, 20, 0, tzinfo=UTC)
@@ -145,7 +146,9 @@ def test_interrupted_recording_is_listed_as_incomplete(tmp_path):
 def test_tar_contains_the_whole_recording(tmp_path):
     status = record(tmp_path, seconds=1).stop()
     out = io.BytesIO()
-    write_tar(tmp_path / "board1-test", out)
+    tar_file = RecordingTar(tmp_path / "board1-test")
+    tar_file.write(out)
+    assert tar_file.size == len(out.getvalue())
     with tarfile.open(fileobj=io.BytesIO(out.getvalue())) as tar:
         names = tar.getnames()
     assert "board1-test/recording.json" in names
@@ -163,3 +166,13 @@ def test_stops_when_the_disk_fills_up_while_recording(tmp_path):
     assert status.stop_reason == "disk almost full"
     assert status.frames == 20
     assert json.loads((tmp_path / "full" / "recording.json").read_text())["stop_reason"] == "disk almost full"
+
+
+def test_a_tar_isnt_finished_if_a_file_went_missing(tmp_path):
+    directory = write_recording(tmp_path / "board1-test")
+    tar = RecordingTar(directory)
+    (directory / "cam1" / "000005.jpg").unlink()
+    out = io.BytesIO()
+    with pytest.raises(OSError):
+        tar.write(out)
+    assert len(out.getvalue()) < tar.size

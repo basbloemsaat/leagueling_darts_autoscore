@@ -1,5 +1,7 @@
+import http.client
 import io
 import json
+import socket
 import tarfile
 import threading
 import time
@@ -10,9 +12,9 @@ from urllib.error import HTTPError
 import cv2
 import numpy as np
 import pytest
-from conftest import wait_for
+from conftest import wait_for, write_recording
 
-from leagueling_darts_autoscore.web import auth
+from leagueling_darts_autoscore.web import auth, base
 from leagueling_darts_autoscore.web import server as web
 from leagueling_darts_autoscore.web.auth import Admin
 
@@ -140,7 +142,7 @@ def test_other_domain_names_are_refused(client):
 
 
 def test_local_host_names(monkeypatch):
-    monkeypatch.setattr(web.socket, "gethostname", lambda: "Board3.venue.example")
+    monkeypatch.setattr(base.socket, "gethostname", lambda: "Board3.venue.example")
     for host in ("192.168.1.20:8080", "10.0.0.5", "[fe80::1]:8080", "localhost:8080", "board3", "Board3.local:8080",
                  "board3.lan", "board3.home.arpa", "board3.local.", "board3.venue.example:8080"):
         assert web.is_local_host(host), host
@@ -210,7 +212,7 @@ def test_recordings(client):
     stranger = Client(client.base)
     assert stranger.request("GET", f"/api/recordings/{name}.tar")[0] == 401
     status, headers, body = client.request("GET", f"/api/recordings/{name}.tar")
-    assert status == 200
+    assert status == 200 and int(headers["Content-Length"]) == len(body)
     assert headers["Content-Disposition"] == f'attachment; filename="leagueling_darts_autoscore-{name}.tar"'
     with tarfile.open(fileobj=io.BytesIO(body)) as tar:
         assert f"{name}/recording.json" in tar.getnames()
@@ -278,3 +280,123 @@ def test_adjusting_a_camera(client, engine):
     assert client.json("PUT", path, [1])[0] == 400
     assert client.json("GET", "/api/cameras/3/adjustments")[0] == 409
     assert client.json("GET", "/api/cameras/4/adjustments")[0] == 404
+
+
+# Clients that misbehave
+
+
+def connect(client):
+    host, port = client.base.removeprefix("http://").split(":")
+    return socket.create_connection((host, int(port)), timeout=5)
+
+
+def read_all(connection):
+    """Everything the server sends until it closes the connection; times out if it doesn't."""
+    data = b""
+    while chunk := connection.recv(65536):
+        data += chunk
+    return data
+
+
+def post(length):
+    return (f"POST /api/admin/login HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+            f"Content-Length: {length}\r\n\r\n").encode()
+
+
+@pytest.mark.parametrize("length, status", [("-1", 400), ("abc", 400), ("+5", 400), ("65537", 413), ("9" * 5000, 413)])
+def test_a_body_of_unusable_length_is_never_read(client, length, status):
+    for request in (post(length), post(length).replace(b"/login", b"/logout")):  # logging out doesn't look at the body
+        with connect(client) as connection:
+            connection.sendall(request)
+            answer = read_all(connection)  # without sending a body, or closing our side
+        if b"/login" in request:
+            assert answer.startswith(f"HTTP/1.1 {status} ".encode())
+        assert b"\r\nConnection: close\r\n" in answer
+
+
+def test_a_connection_can_be_used_again_after_a_body_that_wasnt_needed(client):
+    connection = http.client.HTTPConnection(client.base.removeprefix("http://"), timeout=5)
+    for _ in range(2):
+        connection.request("POST", "/api/recordings", b"x" * 1000, {"Content-Type": "application/json"})
+        response = connection.getresponse()
+        assert response.status == 401 and response.read()
+        assert response.getheader("Connection") is None
+    connection.close()
+
+
+def test_clients_that_keep_the_server_waiting_are_disconnected(client, monkeypatch):
+    assert web.Handler.timeout == base.IDLE_TIMEOUT
+    monkeypatch.setattr(web.Handler, "timeout", 0.2)
+    for sent in (b"", b"GET / HT", post(10) + b"half"):
+        with connect(client) as connection:
+            connection.sendall(sent)
+            assert read_all(connection) == b""
+
+
+def test_only_so_many_connections_at_once(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(base, "MAX_CONNECTIONS", 2)
+    server = web.make_server("127.0.0.1", 0, engine, Admin(tmp_path / "admin-password"))
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    client = Client(f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        first, second = connect(client), connect(client)
+        with connect(client) as third:
+            assert read_all(third) == b""
+        first.close()
+        second.close()
+
+        def answers():
+            try:
+                return client.request("GET", "/api/status")[0] == 200
+            except OSError:
+                return False
+        wait_for(answers)  # there's room again
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_a_recording_cant_be_deleted_or_compacted_during_a_download(client, engine, monkeypatch):
+    client.admin()
+    directory = write_recording(engine.recordings_dir / "board3-test")
+    started, go_on = threading.Event(), threading.Event()
+    write = web.RecordingTar.write
+
+    def slow_write(self, out):
+        started.set()
+        assert go_on.wait(5)
+        write(self, out)
+
+    monkeypatch.setattr(web.RecordingTar, "write", slow_write)
+    result = []
+    download = threading.Thread(target=lambda: result.append(client.request("GET", "/api/recordings/board3-test.tar")))
+    download.start()
+    assert started.wait(5)
+    status, data = client.json("DELETE", "/api/recordings/board3-test")
+    assert status == 409 and "being downloaded" in data["error"]
+    status, data = client.json("POST", "/api/recordings/board3-test/compact")
+    assert status == 409 and "being downloaded" in data["error"]
+    go_on.set()
+    download.join()
+
+    status, _, body = result[0]
+    assert status == 200
+    with tarfile.open(fileobj=io.BytesIO(body)) as tar:
+        files = set(tar.getnames())
+    assert files == {f"board3-test/{p.relative_to(directory)}" for p in directory.rglob("*") if p.is_file()}
+    wait_for(lambda: client.request("DELETE", "/api/recordings/board3-test")[0] == 204)
+
+
+def test_a_download_that_fails_halfway_is_seen_to_be_incomplete(client, engine, monkeypatch):
+    client.admin()
+    write_recording(engine.recordings_dir / "board3-test")
+
+    def broken_write(self, out):
+        out.write(b"x" * 1000)
+        raise OSError("the disk broke")
+
+    monkeypatch.setattr(web.RecordingTar, "write", broken_write)
+    with pytest.raises(http.client.IncompleteRead) as e:
+        client.request("GET", "/api/recordings/board3-test.tar")
+    assert e.value.partial == b"x" * 1000  # and no error message in the middle of the file
+    wait_for(lambda: client.request("DELETE", "/api/recordings/board3-test")[0] == 204)

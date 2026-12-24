@@ -2,8 +2,9 @@
 
 A Calibration is a homography between the board plane, in mm from the centre
 of the bull (see ``leagueling_darts_autoscore.geometry``), and a camera's image, in pixels. A
-dart's tip touches the board plane, so the homography maps a tip found in the
-image to its position on the board exactly, apart from lens distortion.
+dart's point enters the board plane in a small circle, whose middle is its tip,
+so the homography maps a tip found in the image to its position on the board
+exactly, apart from lens distortion.
 
 It's derived from the Calibration points: the twenty spots where the wires
 between Segments meet the outer edge of the double ring. They lie on one
@@ -50,7 +51,8 @@ _LENS_LIMIT = 0.4
 """The strongest distortion considered; webcams stay well within it."""
 _LENS_PRIOR = 0.2
 """How strong distortion usually is at most. The fit is pulled towards none, as
-much as a point that is 1 pixel off for every this much distortion."""
+much as a point that is 1 pixel off for every this much distortion, and more
+if the points turn out to be less precise than that."""
 
 
 def point_name(index: int) -> str:
@@ -180,11 +182,13 @@ class Fit:
         return sum(self.used)
 
 
-def fit(points: Sequence[Pixel | None], tolerance: float, min_points: int) -> Fit:
+def fit(points: Sequence[Pixel | None], tolerance: float, min_points: int,
+        size: tuple[int, int] | None = None) -> Fit:
     """Fits a Calibration to Calibration points found automatically, some of
     which may be wrong: misplaced, or mistaken for a neighbour. Points more
     than ``tolerance`` pixels from where the others put them are left out,
-    and at least ``min_points`` must agree."""
+    and at least ``min_points`` must agree. Given the ``size`` of the image,
+    width and height, lens distortion is corrected for."""
     if len(points) != len(CALIBRATION_POINTS):
         raise CalibrationError(f"expected {len(CALIBRATION_POINTS)} Calibration points, got {len(points)}")
     needed = max(min_points, MIN_POINTS)
@@ -200,7 +204,7 @@ def fit(points: Sequence[Pixel | None], tolerance: float, min_points: int) -> Fi
     if len(agreeing) < needed:
         raise CalibrationError(
             f"only {len(agreeing)} of the {len(found)} Calibration points found agree, {needed} needed")
-    calibration = Calibration.from_points([points[i] if i in agreeing else None for i in range(len(points))])
+    calibration = Calibration.from_points([points[i] if i in agreeing else None for i in range(len(points))], size)
     errors = [calibration.residuals(points)[i] for i in agreeing]
     if any(e is None or e > tolerance for e in errors):
         raise CalibrationError("the Calibration points found don't fit a view of the board")
@@ -214,27 +218,40 @@ def _fit_lens(board: np.ndarray, image: np.ndarray, size: tuple[int, int]) -> Le
     if np.any(image < 0) or np.any(image > np.array(size)):
         return None
 
-    def cost(k: float) -> float:
+    def squared_error(k: float) -> float:
         lens = Lens.for_image(k, size)
         matrix, _ = cv2.findHomography(board, lens.straighten(image), 0)
         if matrix is None:
             return math.inf
         projected = np.column_stack([board, np.ones(len(board))]) @ matrix.T
         errors = lens.bend(projected[:, :2] / projected[:, 2:]) - image
-        total = float(np.sum(errors ** 2)) + (k / _LENS_PRIOR) ** 2
+        total = float(np.sum(errors ** 2))
         return total if math.isfinite(total) else math.inf
 
-    # Find the best of a coarse grid, then narrow down around it.
-    grid = np.linspace(-_LENS_LIMIT, _LENS_LIMIT, 17)
-    best = min(range(len(grid)), key=lambda i: cost(grid[i]))
-    low, high = float(grid[max(best - 1, 0)]), float(grid[min(best + 1, len(grid) - 1)])
-    for _ in range(20):
-        a, b = low + (high - low) / 3, high - (high - low) / 3
-        if cost(a) < cost(b):
-            high = b
-        else:
-            low = a
-    return Lens.for_image((low + high) / 2, size)
+    def best(variance: float) -> float:
+        """The best distortion, if points are off by this much, in square pixels."""
+        def cost(k: float) -> float:
+            return squared_error(k) + variance * (k / _LENS_PRIOR) ** 2
+
+        # Find the best of a coarse grid, then narrow down around it.
+        grid = np.linspace(-_LENS_LIMIT, _LENS_LIMIT, 17)
+        nearest = min(range(len(grid)), key=lambda i: cost(grid[i]))
+        low, high = float(grid[max(nearest - 1, 0)]), float(grid[min(nearest + 1, len(grid) - 1)])
+        for _ in range(20):
+            a, b = low + (high - low) / 3, high - (high - low) / 3
+            if cost(a) < cost(b):
+                high = b
+            else:
+                low = a
+        return (low + high) / 2
+
+    k = best(1.0)
+    # Points found by the model can be less precise than those a person placed.
+    # The homography and the distortion take up nine of the coordinates.
+    variance = squared_error(k) / (2 * len(board) - 9)
+    if math.isfinite(variance) and variance > 1:
+        k = best(variance)
+    return Lens.for_image(k, size)
 
 
 def _finite(point: np.ndarray) -> Pixel | None:

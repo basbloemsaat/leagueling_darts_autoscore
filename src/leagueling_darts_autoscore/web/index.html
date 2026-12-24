@@ -327,15 +327,22 @@ const RINGS = [6.35, 15.9, 99, 107, 162, 170];  // mm from the centre of the bul
 const DOUBLE = 170;
 const pointPosition = (i) => [DOUBLE * Math.sin((i + 0.5) * Math.PI / 10), DOUBLE * Math.cos((i + 0.5) * Math.PI / 10)];
 
-function project(matrix, [x, y]) {
+function project({ matrix, lens }, [x, y]) {
   const u = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2];
   const v = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2];
   const w = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2];
-  return w > 1e-12 ? [u / w, v / w] : null;
+  if (w <= 1e-12) return null;
+  if (!lens) return [u / w, v / w];
+  // As Lens.bend in leagueling_darts_autoscore.calibration.
+  const [cx, cy] = lens.centre, dx = u / w - cx, dy = v / w - cy;
+  const root = 1 - 4 * lens.k * (dx * dx + dy * dy) / (lens.scale * lens.scale);
+  if (root < 0) return null;
+  const bend = 2 / (1 + Math.sqrt(root));
+  return [cx + dx * bend, cy + dy * bend];
 }
 
 // The board's rings and wires in image pixels, as lists of points.
-function boardLines(matrix) {
+function boardLines(calibration) {
   const lines = RINGS.map(r => {
     const points = [];
     for (let a = 0; a <= 360; a += 3) points.push([r * Math.sin(a * Math.PI / 180), r * Math.cos(a * Math.PI / 180)]);
@@ -343,9 +350,11 @@ function boardLines(matrix) {
   });
   for (let i = 0; i < 20; i++) {
     const a = (i + 0.5) * Math.PI / 10;
-    lines.push([[15.9 * Math.sin(a), 15.9 * Math.cos(a)], [DOUBLE * Math.sin(a), DOUBLE * Math.cos(a)]]);
+    const wire = [];  // several steps, as a lens bends straight wires
+    for (let s = 0; s <= 8; s++) { const r = 15.9 + (DOUBLE - 15.9) * s / 8; wire.push([r * Math.sin(a), r * Math.cos(a)]); }
+    lines.push(wire);
   }
-  return lines.map(line => line.map(p => project(matrix, p)));
+  return lines.map(line => line.map(p => project(calibration, p)));
 }
 
 function svgPath(lines) {
@@ -377,7 +386,7 @@ function renderCalibration(card, camera) {
     if (current) {
       card.board.setAttribute("viewBox", `0 0 ${current.size[0]} ${current.size[1]}`);
       const path = document.createElementNS(SVG, "path");
-      path.setAttribute("d", svgPath(boardLines(current.matrix)));
+      path.setAttribute("d", svgPath(boardLines(current)));
       card.board.append(path);
     }
   }
@@ -492,7 +501,7 @@ function drawManual() {
   if (matrix) {
     g.strokeStyle = "rgba(80, 255, 120, .7)";
     g.lineWidth = ratio;
-    for (const line of boardLines(matrix)) {
+    for (const line of boardLines({ matrix })) {
       g.beginPath();
       let pen = false;
       for (const p of line) {
@@ -505,7 +514,7 @@ function drawManual() {
   }
   g.font = `${11 * ratio}px system-ui`;
   for (let i = 0; i < 20; i++) {
-    const p = manual.points[i] || (matrix && project(matrix, pointPosition(i)));
+    const p = manual.points[i] || (matrix && project({ matrix }, pointPosition(i)));
     if (!p) continue;
     const colour = i === manual.selected ? "#3dd6ff" : manual.points[i] ? "#ffd33d" : "#ffffff";
     const r = (i === manual.selected ? 7 : 5) * ratio;
@@ -526,7 +535,7 @@ $("#calibrate-canvas").addEventListener("click", (e) => {
   const matrix = fitManual();
   let near = null, best = 10 / manual.scale;
   for (let i = 0; i < 20; i++) {
-    const q = manual.points[i] || (matrix && project(matrix, pointPosition(i)));
+    const q = manual.points[i] || (matrix && project({ matrix }, pointPosition(i)));
     if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) < best) { near = i; best = Math.hypot(q[0] - p[0], q[1] - p[1]); }
   }
   if (near != null && near !== manual.selected) {

@@ -151,8 +151,12 @@ SIZE = (1280, 720)
 LENS = Lens.for_image(-0.1, SIZE)
 
 
-def seen_through(lens, position):
-    return tuple(float(v) for v in lens.bend(np.array(project(VIEW, position))))
+HIGHER = np.array([[1, 0, 0], [0, 1, -40], [0, 0, 1]]) @ VIEW
+"""VIEW, moved up so that every Calibration point is in the image, also without distortion."""
+
+
+def seen_through(lens, position, matrix=VIEW):
+    return tuple(float(v) for v in lens.bend(np.array(project(matrix, position))))
 
 
 def test_a_lens_bends_and_straightens():
@@ -186,7 +190,31 @@ def test_no_lens_is_fitted_without_enough_points_or_distortion():
     assert Calibration.from_points(seven, SIZE).lens is None
     assert Calibration.from_points(points).lens is None  # the size of the image isn't known
     assert Calibration.from_points(points, (64, 48)).lens is None  # not the image these points are in
-    higher = np.array([[1, 0, 0], [0, 1, -40], [0, 0, 1]]) @ VIEW  # so that every point is in the image
-    straight = Calibration.from_points(seen(higher), SIZE)
+    straight = Calibration.from_points(seen(HIGHER), SIZE)
     assert straight.lens.k == pytest.approx(0, abs=1e-3)
-    assert straight.to_board(*project(higher, (12.5, -80))) == pytest.approx((12.5, -80), abs=0.05)
+    assert straight.to_board(*project(HIGHER, (12.5, -80))) == pytest.approx((12.5, -80), abs=0.05)
+
+
+def test_fit_corrects_for_the_lens_and_still_leaves_out_wrong_points():
+    from leagueling_darts_autoscore.calibration import fit
+
+    for k in (-0.05, -0.1, -0.15):
+        lens = Lens.for_image(k, SIZE)
+        points = [seen_through(lens, p, HIGHER) for p in CALIBRATION_POINTS]
+        points[3] = (points[3][0] + 40, points[3][1])
+        result = fit(points, tolerance=5, min_points=8, size=SIZE)
+        assert result.count == 19 and not result.used[3]
+        assert result.calibration.lens.k == pytest.approx(k, abs=0.01)
+        for spot in [(0, 0), (60, 70), (-100, 20), (30, -103)]:
+            assert math.dist(result.calibration.to_board(*seen_through(lens, spot, HIGHER)), spot) < 0.3
+
+
+def test_imprecise_points_arent_taken_for_lens_distortion():
+    rng = np.random.default_rng(1)
+    fitted = []
+    for _ in range(30):
+        points = [(x + rng.normal(0, 3), y + rng.normal(0, 3)) for x, y in seen(HIGHER)]
+        points = [p if i % 5 in (0, 2) else None for i, p in enumerate(points)]
+        points = [None if p is None else (min(max(p[0], 0), 1280), min(max(p[1], 0), 720)) for p in points]
+        fitted.append(Calibration.from_points(points, SIZE).lens.k)
+    assert np.sqrt(np.mean(np.square(fitted))) < 0.13  # 0.16 without allowing for their imprecision

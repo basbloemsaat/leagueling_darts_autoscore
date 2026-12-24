@@ -33,7 +33,7 @@ import cv2
 from leagueling_darts_autoscore._parsing import is_int
 from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Pixel
 from leagueling_darts_autoscore.change import ChangeKind
-from leagueling_darts_autoscore.geometry import Position, score_at
+from leagueling_darts_autoscore.geometry import POINT_DIAMETER, Position, score_at
 from leagueling_darts_autoscore.recording import CHANGES, FRAMES, RecordingError, frame_path, list_recordings, read_info
 from leagueling_darts_autoscore.score import Bed, Score, ScoreError
 
@@ -64,8 +64,9 @@ class LabelKind(StrEnum):
 
 
 Tip = Pixel | Literal["hidden"] | None
-"""Where a Throw's tip is in one camera's image; ``"hidden"`` if it can't be
-seen there; None if that hasn't been labeled yet or the camera has no image."""
+"""Where a Throw's tip is in one camera's image: the middle of the circle where
+its point enters the board (ADR 0013); ``"hidden"`` if it can't be seen there;
+None if that hasn't been labeled yet or the camera has no image."""
 
 
 # The labels themselves
@@ -573,6 +574,7 @@ class RecordingLabels:
             "started": m.get("started"),
             "resolution": m.get("resolution"),
             "slots": self.slots,
+            "point_diameter": POINT_DIAMETER,
             "compacted": m.get("compacted") is not None,
             "frames": {
                 "count": len(self.frames),

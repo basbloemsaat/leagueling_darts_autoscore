@@ -35,10 +35,8 @@ from __future__ import annotations
 import logging
 import math
 import re
-import socket
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
-from http.server import ThreadingHTTPServer
 from typing import Any
 
 import cv2
@@ -46,16 +44,18 @@ import cv2
 from leagueling_darts_autoscore.calibration import CalibrationError, Pixel
 from leagueling_darts_autoscore.camera import list_devices
 from leagueling_darts_autoscore.engine import Engine, EngineError, NotFound
-from leagueling_darts_autoscore.recording import write_tar
+from leagueling_darts_autoscore.recording import RecordingTar
 from leagueling_darts_autoscore.settings import CAMERA_SLOTS, RESOLUTIONS, Settings, SettingsError, format_resolution
 from leagueling_darts_autoscore.web.auth import SESSION_TTL, Admin, AuthError, TooManyAttempts
-from leagueling_darts_autoscore.web.base import BaseHandler, HTTPError, Route, is_local_host
+from leagueling_darts_autoscore.web.base import BaseHandler, BaseServer, HTTPError, Route, is_local_host
 
 __all__ = ["Handler", "WebServer", "is_local_host", "make_server"]
 
 log = logging.getLogger(__name__)
 
 COOKIE = "leagueling_darts_autoscore_session"
+DOWNLOAD_TIMEOUT = 300.0
+"""Seconds a download may stall, while someone chooses where to save it, say."""
 
 ROUTES: list[Route] = [
     ("GET", re.compile(r"/"), "route_page", False),
@@ -189,14 +189,18 @@ class Handler(BaseHandler):
         self._send_json(self.server.engine.stop_recording().to_json())
 
     def route_download_recording(self, name: str) -> None:
-        path = self.server.engine.recording_path(name)
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/x-tar")
-        self.send_header("Content-Disposition", f'attachment; filename="leagueling_darts_autoscore-{path.name}.tar"')
-        self.send_header("Connection", "close")  # the length isn't known up front
-        self.end_headers()
-        self.close_connection = True
-        write_tar(path, self.wfile)
+        with self.server.engine.downloading(name) as path:
+            tar = RecordingTar(path)
+            self.connection.settimeout(DOWNLOAD_TIMEOUT)
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/x-tar")
+            self.send_header("Content-Disposition",
+                             f'attachment; filename="leagueling_darts_autoscore-{path.name}.tar"')
+            # With this, a browser can tell a download that was cut short from a complete one.
+            self.send_header("Content-Length", str(tar.size))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            tar.write(self.wfile)
 
     def route_compact_recording(self, name: str) -> None:
         self.server.engine.compact_recording(name)
@@ -254,14 +258,10 @@ def _text(data: dict[str, Any], key: str) -> str:
     return value
 
 
-class WebServer(ThreadingHTTPServer):
-    daemon_threads = True
-
+class WebServer(BaseServer):
     def __init__(self, address: tuple[str, int], engine: Engine, admin: Admin) -> None:
         self.engine = engine
         self.admin = admin
-        if ":" in address[0]:
-            self.address_family = socket.AF_INET6
         super().__init__(address, Handler)
 
 

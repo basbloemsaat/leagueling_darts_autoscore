@@ -14,8 +14,9 @@ import json
 import logging
 import re
 import socket
+import threading
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
@@ -23,6 +24,11 @@ from urllib.parse import parse_qs, urlsplit
 log = logging.getLogger(__name__)
 
 MAX_BODY = 64 * 1024
+IDLE_TIMEOUT = 30.0
+"""Seconds a client may keep the server waiting, for a request or while taking the answer."""
+MAX_CONNECTIONS = 200
+"""Connections open at once; more are closed straight away. Each takes a thread
+and a file descriptor, which the engine needs for cameras and Recordings too."""
 LOCAL_DOMAINS = (".local", ".localhost", ".lan", ".home", ".home.arpa", ".internal")
 """Domains that nobody can register on the internet."""
 
@@ -42,6 +48,7 @@ class BaseHandler(BaseHTTPRequestHandler):
     routes: ClassVar[list[Route]] = []
     server_version = "leagueling_darts_autoscore"
     protocol_version = "HTTP/1.1"
+    timeout = IDLE_TIMEOUT
 
     def do_GET(self) -> None:
         self._dispatch("GET")
@@ -72,6 +79,7 @@ class BaseHandler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         self.query = parse_qs(url.query)
         self._body_read = False
+        self._responded = False
         try:
             self._check_host()
             allowed = []
@@ -92,17 +100,29 @@ class BaseHandler(BaseHTTPRequestHandler):
                 raise HTTPError(HTTPStatus.METHOD_NOT_ALLOWED, f"use {' or '.join(allowed)}")
             raise HTTPError(HTTPStatus.NOT_FOUND, "not found")
         except HTTPError as e:
-            self._send_json({"error": str(e)}, e.status)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+            self._send_failure(str(e), e.status)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):  # the client went away
+            self.close_connection = True
         except Exception as e:
             status = self.error_status(e)
             if status is not None:
-                self._send_json({"error": str(e)}, status)
+                self._send_failure(str(e), status)
                 return
             log.exception("%s %s failed", method, self.path)
-            self._send_json({"error": "internal error, see the leagueling darts autoscore log"},
-                            HTTPStatus.INTERNAL_SERVER_ERROR)
+            self._send_failure("internal error, see the leagueling darts autoscore log",
+                               HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _send_failure(self, message: str, status: HTTPStatus) -> None:
+        if self._responded:
+            # An answer was already under way. Cut it short, so the client can
+            # tell it's incomplete, rather than adding an error message to it.
+            self.close_connection = True
+            return
+        self._send_json({"error": message}, status)
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._responded = True
+        super().send_response(code, message)
 
     def _check_host(self) -> None:
         host = self.headers.get("Host")
@@ -115,11 +135,27 @@ class BaseHandler(BaseHTTPRequestHandler):
         if origin and urlsplit(origin).netloc != self.headers.get("Host"):
             raise HTTPError(HTTPStatus.FORBIDDEN, "requests from other sites are not allowed")
 
-    def _json_body(self) -> Any:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+    def _content_length(self) -> int:
+        text = (self.headers.get("Content-Length") or "0").strip()
+        if not (text.isascii() and text.isdigit()):  # a negative length would mean: read until the client stops
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "invalid Content-Length")
+        if len(text) > 18 or int(text) > MAX_BODY:
             raise HTTPError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "request too large")
-        body = self.rfile.read(length)
+        return int(text)
+
+    def _skip_body(self) -> None:
+        """Reads a body nobody asked for, so the connection can be used for
+        the next request; if it's too large for that, the connection is closed."""
+        if self._body_read:
+            return
+        self._body_read = True
+        try:
+            self.rfile.read(self._content_length())
+        except HTTPError:
+            self.close_connection = True
+
+    def _json_body(self) -> Any:
+        body = self.rfile.read(self._content_length())
         self._body_read = True
         if self.headers.get_content_type() != "application/json":
             raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "send JSON")
@@ -136,10 +172,10 @@ class BaseHandler(BaseHTTPRequestHandler):
 
     def _send(self, body: bytes, content_type: str, status: HTTPStatus = HTTPStatus.OK,
               headers: dict[str, str] | None = None, cache_control: str = "no-store") -> None:
-        if not self._body_read and self.headers.get("Content-Length"):
-            self.rfile.read(min(int(self.headers["Content-Length"]), MAX_BODY))  # keep the connection usable
-            self._body_read = True
+        self._skip_body()
         self.send_response(status)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache_control)
@@ -157,6 +193,35 @@ class BaseHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         log.debug("%s %s", self.address_string(), format % args)
+
+
+class BaseServer(ThreadingHTTPServer):
+    """Answers each connection in a thread of its own, up to ``MAX_CONNECTIONS`` at once."""
+
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHandler]) -> None:
+        self._free = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        if ":" in address[0]:
+            self.address_family = socket.AF_INET6
+        super().__init__(address, handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self._free.acquire(blocking=False):
+            log.debug("too many connections: refused one from %s", client_address[0])
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # its thread didn't start
+            self._free.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._free.release()
 
 
 def is_local_host(host: str) -> bool:

@@ -26,10 +26,8 @@ from __future__ import annotations
 import logging
 import math
 import re
-import socket
 import threading
 from http import HTTPStatus
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import cv2
@@ -37,7 +35,7 @@ import numpy as np
 
 from leagueling_darts_autoscore.labels import LabelError, RecordingLabels
 from leagueling_darts_autoscore.recording import METADATA, RecordingError, find, list_recordings
-from leagueling_darts_autoscore.web.base import BaseHandler, HTTPError, Route
+from leagueling_darts_autoscore.web.base import BaseHandler, BaseServer, HTTPError, Route
 
 log = logging.getLogger(__name__)
 
@@ -168,17 +166,13 @@ def difference_image(before: np.ndarray, after: np.ndarray) -> np.ndarray:
     return out
 
 
-class LabelServer(ThreadingHTTPServer):
-    daemon_threads = True
-
+class LabelServer(BaseServer):
     def __init__(self, address: tuple[str, int], root: Path) -> None:
         self.root = root
         self.single = (root / METADATA).is_file()
         """``root`` is a Recording itself, rather than a directory of them."""
         self._recordings: dict[str, RecordingLabels] = {}
         self._lock = threading.Lock()
-        if ":" in address[0]:
-            self.address_family = socket.AF_INET6
         super().__init__(address, LabelHandler)
 
     def names(self) -> list[str]:

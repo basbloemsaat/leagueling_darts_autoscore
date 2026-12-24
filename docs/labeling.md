@@ -36,15 +36,23 @@ A Calibration applies from its frame until the next Calibration of that camera, 
 
 ## Labeling a change
 
-The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can click a tip in either. **Space** shows the frame from before.
+The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can place a tip in either. **Space** shows the frame from before.
 
-- **A Throw:** click the tip of the new dart in each camera. If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Confirm** (or **Enter**) to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
-- **⚠ Cameras disagree:** the tips you clicked put the dart in places more than 4 mm apart on the board, half the width of a treble. A tip isn't where the point enters the board, or a Calibration is off. If one camera stands out, the tool names it. The list on the left marks these Throws too, so you can come back to them. If most Throws have the mark, check the Calibrations first.
+- **A Throw:** in each camera, put the circle where the point of the new dart enters the board, and click. See [below](#where-the-point-enters-the-board). If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Confirm** (or **Enter**) to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
+- **⚠ Cameras disagree:** the tips you clicked put the dart in places more than 4 mm apart on the board, half the width of a treble. A circle isn't where the point enters the board, or a Calibration is off. If one camera stands out, the tool names it. The list on the left marks these Throws too, so you can come back to them. If most Throws have the mark, check the Calibrations first.
 - **Two darts in one change:** use **+ dart** and label each.
 - **A Takeout, a change of lighting or camera position, or nothing that matters** (a dart that wobbled, someone walking past): press **k**, **s** or **n**. For a Takeout or a change of lighting or camera position the engine detected, **Confirm** or **Enter** confirms it.
 - **A Throw the engine missed:** use **Add a change the engine missed**, set the frames from before and after it, and label it.
 
-The Score is the truth the engine is measured against, so look at the tip rather than trusting the suggestion, especially near a wire. The tip is where the dart's point enters the board, not where the barrel appears to end.
+The Score is the truth the engine is measured against, so look at the tip rather than trusting the suggestion, especially near a wire. 
+### Where the point enters the board
+
+A dart's point is about 2 mm thick, so it enters the board in a circle, not at a spot (see [ADR 0013](adr/0013-a-tip-is-a-circle.md)). Once a camera has a Calibration, the cursor is that circle, as that camera sees it: a small ellipse. Zoom in and fit it around the point where it goes into the board:
+
+- its sides line up with the sides of the point;
+- its near edge, on the side of the camera, touches the line where metal meets board. The rest of it is behind the point, so don't centre it on the end of the point you can see: that's up to 1 mm too close to the camera.
+
+What's stored is the middle of the circle. If the circle can't be made to fit, or is clearly wider or narrower than the point, check the Calibration. Without a Calibration there's only a cross, so calibrate first.
 
 | Type | Score |
 |------|-------|
@@ -91,7 +99,7 @@ When you have been through the whole Recording, including any Throws the engine 
 | `kind` | `throw`, `takeout`, `scene` (the lighting changed or a camera moved), or `none` (nothing that matters). |
 | `throws` | For a `throw`: one entry per dart that landed. |
 | `segment`, `bed` | The true Score, as in the [Scorekeeper API](scorekeeper-api.md); both null while the labeler hasn't given it yet. |
-| `tips` | Per camera slot: where the tip is in the image at frame `after`, `"hidden"` if it can't be seen, or null if it hasn't been labeled or the camera has no image. |
+| `tips` | Per camera slot: where the tip is in the image at frame `after`: the middle of the circle, 2 mm wide, where the point enters the board; `"hidden"` if it can't be seen, or null if it hasn't been labeled or the camera has no image. |
 
 Pixel positions are in the full-resolution image, measured from its top-left corner, so the centre of the top-left pixel is (0.5, 0.5).
 

@@ -178,7 +178,8 @@ def check(model: KeypointModel, recording: RecordingLabels,
         result.extra_tips += len(candidates)
 
         try:
-            labeled = Calibration.from_points(a.calibration_points)
+            height, width = image.shape[:2]
+            labeled = Calibration.from_points(a.calibration_points, (width, height))
         except CalibrationError:
             continue
         result.calibrations += 1
