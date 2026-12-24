@@ -5,7 +5,7 @@ import pytest
 from conftest import write_recording
 from test_calibration import VIEW, project, seen
 
-from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Lens
 from leagueling_darts_autoscore.change import ChangeKind
 from leagueling_darts_autoscore.geometry import position_of
 from leagueling_darts_autoscore.labels import (
@@ -263,3 +263,81 @@ def test_broken_recordings(tmp_path):
 
 def test_every_calibration_point_has_a_place_in_the_file():
     assert len(CalibrationLabel(1, (None,) * len(CALIBRATION_POINTS)).to_json()["points"]) == 20
+
+
+# Checks on Calibrations and tips
+
+
+def points(chosen=range(20), matrix=VIEW):
+    return [list(p) if i in chosen else None for i, p in enumerate(seen(matrix))]
+
+
+def test_accepted_points_follow_the_placed_ones(directory):
+    recording = RecordingLabels(directory)
+    given = points()
+    given[7] = [1.0, 2.0]  # accepted long ago, when the others were elsewhere
+    recording.put_calibration(0, {"frame": 1, "points": given, "accepted": [7, 8]})
+    label = recording.labels.calibrations[0][0]
+    assert label.points[7] == pytest.approx(seen()[7], abs=0.06)
+    assert label.placed[7] is None and label.placed[6] is not None
+    assert recording.calibration_at(0, 1).to_board(*project(VIEW, (0, 0))) == pytest.approx((0, 0), abs=1e-3)
+    assert recording.state()["calibrations"][0][0]["residuals"][7] is None
+    assert load(directory, 3) == recording.labels
+
+    with pytest.raises(LabelError, match="at least 4"):
+        recording.put_calibration(0, {"frame": 1, "points": points(), "accepted": list(range(17))})
+    with pytest.raises(LabelError, match="accepted"):
+        recording.put_calibration(0, {"frame": 1, "points": points(range(5)), "accepted": [9]})
+    with pytest.raises(LabelError, match="accepted"):
+        recording.put_calibration(0, {"frame": 1, "points": points(), "accepted": 3})
+
+
+def test_the_bull_checks_a_calibration_without_changing_it(directory):
+    recording = RecordingLabels(directory)
+
+    def calibrate(bull):
+        recording.put_calibration(0, {"frame": 1, "points": points(), "bull": bull and list(bull)})
+        return recording.state()["calibrations"][0][0]
+
+    right = calibrate(project(VIEW, (0.5, 0)))
+    assert right["bull_off"] == pytest.approx(0.5, abs=0.1) and not right["bull_wrong"]
+    wrong = calibrate(project(VIEW, (3, 0)))
+    assert wrong["bull_off"] == pytest.approx(3, abs=0.1) and wrong["bull_wrong"]
+    assert wrong["matrix"] == right["matrix"]
+    assert load(directory, 3).calibrations[0][0].bull == pytest.approx(project(VIEW, (3, 0)))
+    unchecked = calibrate(None)
+    assert unchecked["bull"] is None and unchecked["bull_off"] is None and not unchecked["bull_wrong"]
+
+
+def test_the_lens_is_corrected_for(tmp_path):
+    directory = write_recording(tmp_path / "r", size=(1280, 720))
+    lens = Lens.for_image(-0.1, (1280, 720))
+    bent = [lens.bend(np.array(p)).tolist() for p in seen()]
+    recording = RecordingLabels(directory)
+    bull = lens.bend(np.array(project(VIEW, (0, 0)))).tolist()
+    recording.put_calibration(0, {"frame": 1, "points": bent, "bull": bull})
+    calibration = recording.state()["calibrations"][0][0]
+    assert calibration["lens"]["k"] == pytest.approx(-0.1, abs=0.02)
+    assert calibration["bull_off"] < 0.5
+    recording.put_calibration(0, {"frame": 1, "points": bent, "accepted": list(range(7, 20))})
+    assert recording.state()["calibrations"][0][0]["lens"] is None  # too few points were placed
+
+
+def test_warns_when_cameras_disagree_about_a_tip(tmp_path):
+    recording = RecordingLabels(write_recording(tmp_path / "r", slots=(True, True, True)))
+    for slot in range(3):
+        recording.put_calibration(slot, {"frame": 1, "points": points()})
+
+    def label(*offsets):
+        x, y = position_of(T20)
+        tips = [None if o is None else list(project(VIEW, (x + o, y))) for o in offsets]
+        recording.put_change({"before": 3, "after": 4, "kind": "throw", "throws": [
+            {"segment": 20, "bed": "treble", "tips": tips}]})
+        found = recording.state()["items"][0]["label"]["throws"][0]
+        return found["disagree"], found["suspect"]
+
+    assert label(0, 1, 3) == (False, None)
+    assert label(0, 9, 1) == (True, 1)  # camera 2 is the odd one out
+    assert label(-1, 5, 12) == (True, None)  # evenly spread: none stands out
+    assert label(0, 9, None) == (True, None)  # no telling which of two is wrong
+    assert label(0, None, None) == (False, None)

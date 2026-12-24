@@ -26,7 +26,11 @@ uv run leagueling_darts_autoscore label --summary ~/leagueling_darts_autoscore-r
 
 ## Calibrating
 
-Do this first: it's what makes labeling fast. Choose **Calibrate**, pick a frame with as few darts in the board as possible, and in each camera click where four wires meet the outside of the double ring, in the order the tool asks (20/1, 6/10, 3/19, 11/14: a quarter turn apart). The tool then proposes the other sixteen Calibration points, drawn hollow, and the board's lines over the image. Zoom in (scroll), drag any point that is off onto the real spot, and **Accept** the rest. Right-click a point that can't be seen. A point drawn red is more than 3 pixels from where the others put it, so it was probably placed wrongly, or the lens bends the image there.
+Do this first: it's what makes labeling fast. Choose **Calibrate**, pick a frame with as few darts in the board as possible, and in each camera click where four wires meet the outside of the double ring, in the order the tool asks (20/1, 6/10, 3/19, 11/14: a quarter turn apart). The tool then proposes the other sixteen Calibration points, drawn hollow, and the board's lines over the image.
+
+Next it asks for the middle of the bull. That's a check: the Calibration isn't fitted to it, and if it puts the bull more than 2 mm from where you clicked, the tool says so. Then zoom in (scroll) and click or drag at least four more points onto their real spots. From eight placed points on, the tool also corrects for the lens, which bends the image a little, and with fewer it can't tell that from small errors in placing them. **Accept** the rest once the lines fit. Accepted points don't count as placed: they stay where the placed ones put them, and move along when you correct those. Right-click a point that can't be seen. A point drawn red is more than 3 pixels from where the others put it, so it was probably placed wrongly.
+
+If the bull is still off with eight or more points placed, one or more of them is wrong. In Labels made before the tool kept track of accepted points, all of them count as placed: use **Clear** and calibrate again if the bull is off.
 
 A Calibration applies from its frame until the next Calibration of that camera, and before its frame if there is none earlier. Calibrate again after a change of camera position.
 
@@ -35,6 +39,7 @@ A Calibration applies from its frame until the next Calibration of that camera, 
 The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can click a tip in either. **Space** shows the frame from before.
 
 - **A Throw:** click the tip of the new dart in each camera. If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Confirm** (or **Enter**) to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
+- **⚠ Cameras disagree:** the tips you clicked put the dart in places more than 4 mm apart on the board, half the width of a treble. A tip isn't where the point enters the board, or a Calibration is off. If one camera stands out, the tool names it. The list on the left marks these Throws too, so you can come back to them. If most Throws have the mark, check the Calibrations first.
 - **Two darts in one change:** use **+ dart** and label each.
 - **A Takeout, a change of lighting or camera position, or nothing that matters** (a dart that wobbled, someone walking past): press **k**, **s** or **n**. For a Takeout or a change of lighting or camera position the engine detected, **Confirm** or **Enter** confirms it.
 - **A Throw the engine missed:** use **Add a change the engine missed**, set the frames from before and after it, and label it.
@@ -62,7 +67,7 @@ When you have been through the whole Recording, including any Throws the engine 
  "format": 1,
  "complete": false,
  "calibrations": [
-  [{"frame": 6, "points": [[669.8, 169.2], [701.0, 175.5], null, "..."]}],
+  [{"frame": 6, "points": [[669.8, 169.2], [701.0, 175.5], null, "..."], "accepted": [1, 3], "bull": [640.2, 361.0]}],
   [],
   []
  ],
@@ -79,6 +84,8 @@ When you have been through the whole Recording, including any Throws the engine 
 | `complete` | The labeler has been through the whole Recording, so every Throw in it is labeled, including any the engine missed. |
 | `calibrations` | Per camera slot, the Calibrations made for it, in order of `frame`. Each applies from its `frame` until the next. |
 | `points` | The 20 Calibration points in that camera's image: point *i* is where the wire clockwise of the *i*-th Segment from the top (20, 1, 18, 4, …) meets the outer edge of the double ring, so point 0 is between 20 and 1. Null for a point that can't be seen. |
+| `accepted` | The numbers of the points that nobody placed, but that were accepted where the tool proposed them. The Calibration is fitted to the other points only. Left out if there are none. |
+| `bull` | Where the middle of the bull was clicked, to check the Calibration. Left out if it wasn't. |
 | `changes` | What really happened between two frames, in order of frame. |
 | `before`, `after` | The last still frame before the change and the first still frame after it, as frame numbers of the Recording. In a compacted Recording they needn't be next to each other in number, or in time. |
 | `kind` | `throw`, `takeout`, `scene` (the lighting changed or a camera moved), or `none` (nothing that matters). |

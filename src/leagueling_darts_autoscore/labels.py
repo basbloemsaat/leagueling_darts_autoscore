@@ -28,15 +28,22 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
+import cv2
+
 from leagueling_darts_autoscore._parsing import is_int
 from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Pixel
 from leagueling_darts_autoscore.change import ChangeKind
-from leagueling_darts_autoscore.geometry import score_at
+from leagueling_darts_autoscore.geometry import Position, score_at
 from leagueling_darts_autoscore.recording import CHANGES, FRAMES, RecordingError, frame_path, list_recordings, read_info
 from leagueling_darts_autoscore.score import Bed, Score, ScoreError
 
 FORMAT = 1
 LABELS = "labels.json"
+DISAGREEMENT = 4.0
+"""When cameras put the same tip more than this many mm apart, something is
+wrong: a misplaced tip, or a Calibration that's off. A treble is 8 mm wide."""
+BULL_TOLERANCE = 2.0
+"""A Calibration that puts the middle of the bull more than this many mm from where it was clicked is off."""
 HIDDEN = "hidden"
 """A tip that can't be seen in a camera's image, because something is in the way or it's out of view."""
 
@@ -152,15 +159,33 @@ class CalibrationLabel:
     frame: int
     points: tuple[Pixel | None, ...]
     """One per Calibration point (see ``leagueling_darts_autoscore.calibration``); None where it can't be seen."""
+    accepted: frozenset[int] = frozenset()
+    """The points nobody placed: they were accepted where the tool proposed
+    them. They follow from the others, so the Calibration isn't fitted to them."""
+    bull: Pixel | None = None
+    """The middle of the bull, if it was clicked. The Calibration isn't fitted
+    to it, so it shows whether the Calibration is right in the middle of the board."""
 
     def __post_init__(self) -> None:
         if not is_int(self.frame) or self.frame < 1:
             raise LabelError(f"frame must be a number from 1, got {self.frame!r}")
         if len(self.points) != len(CALIBRATION_POINTS):
             raise LabelError(f"a Calibration needs {len(CALIBRATION_POINTS)} points (null where it can't be seen)")
+        if not all(is_int(i) and 0 <= i < len(self.points) and self.points[i] is not None for i in self.accepted):
+            raise LabelError("accepted must list numbers of Calibration points that have a position")
+
+    @property
+    def placed(self) -> tuple[Pixel | None, ...]:
+        """The points a person placed, which the Calibration is fitted to; None for the others."""
+        return tuple(None if i in self.accepted else p for i, p in enumerate(self.points))
 
     def to_json(self) -> dict[str, Any]:
-        return {"frame": self.frame, "points": [None if p is None else list(p) for p in self.points]}
+        data: dict[str, Any] = {"frame": self.frame, "points": [None if p is None else list(p) for p in self.points]}
+        if self.accepted:
+            data["accepted"] = sorted(self.accepted)
+        if self.bull is not None:
+            data["bull"] = list(self.bull)
+        return data
 
     @classmethod
     def from_json(cls, data: Any) -> CalibrationLabel:
@@ -168,7 +193,12 @@ class CalibrationLabel:
         points = data.get("points")
         if not isinstance(points, list):
             raise LabelError("points must be a list")
-        return cls(data.get("frame"), tuple(None if p is None else _pixel(p) for p in points))  # type: ignore[arg-type]
+        accepted = data.get("accepted", [])
+        if not isinstance(accepted, list) or not all(is_int(i) for i in accepted):
+            raise LabelError("accepted must be a list of numbers")
+        bull = data.get("bull")
+        return cls(data.get("frame"), tuple(None if p is None else _pixel(p) for p in points),  # type: ignore[arg-type]
+                   frozenset(accepted), None if bull is None else _pixel(bull))
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,6 +443,8 @@ class RecordingLabels:
         self.slots = len(cameras) if cameras else len(self.frames[0].present) if self.frames else 3
         self.detected = read_detected_changes(directory, self.frames)
         self._lock = threading.Lock()
+        self._sizes: dict[int, tuple[int, int] | None] = {}
+        self._fits: dict[tuple[int, CalibrationLabel], Calibration] = {}
         self._labels = load(directory, self.slots)
         self._calibrations = self._fit_calibrations(self._labels)
 
@@ -449,9 +481,10 @@ class RecordingLabels:
             raise LabelError(f"camera {slot + 1} has no image at frame {calibration.frame}")
         if sum(p is not None for p in calibration.points):
             try:
-                Calibration.from_points(calibration.points)
+                fitted = self._fit(slot, calibration)
             except CalibrationError as e:
                 raise LabelError(str(e)) from None
+            calibration = _move_accepted(calibration, fitted)
         self._update(lambda labels: labels.with_calibration(slot, calibration))
 
     def delete_calibration(self, slot: int, frame: int) -> None:
@@ -472,15 +505,33 @@ class RecordingLabels:
 
     def _fit_calibrations(self, labels: Labels) -> list[list[tuple[int, Calibration]]]:
         fitted: list[list[tuple[int, Calibration]]] = []
-        for slot in labels.calibrations:
+        for slot, slot_labels in enumerate(labels.calibrations):
             entries = []
-            for label in slot:
+            for label in slot_labels:
                 try:
-                    entries.append((label.frame, Calibration.from_points(label.points)))
+                    entries.append((label.frame, self._fit(slot, label)))
                 except CalibrationError:
                     pass
             fitted.append(entries)
         return fitted
+
+    def _fit(self, slot: int, label: CalibrationLabel) -> Calibration:
+        """The Calibration that follows from ``label``, corrected for the lens
+        if enough points were placed. Raises CalibrationError if there's none."""
+        key = slot, label
+        if key not in self._fits:
+            self._fits[key] = Calibration.from_points(label.placed, self._image_size(slot, label.frame))
+        return self._fits[key]
+
+    def _image_size(self, slot: int, frame: int) -> tuple[int, int] | None:
+        """Width and height of camera ``slot``'s images, which are all the same
+        size. Read from an image, as a camera may not give the resolution asked for."""
+        if slot not in self._sizes:
+            image = cv2.imread(str(frame_path(self.directory, slot, frame)), cv2.IMREAD_GRAYSCALE)
+            if image is None:
+                return None
+            self._sizes[slot] = image.shape[1], image.shape[0]
+        return self._sizes[slot]
 
     def calibration_at(self, slot: int, frame: int) -> Calibration | None:
         """Camera ``slot``'s Calibration at ``frame``: the latest one from
@@ -601,7 +652,7 @@ class RecordingLabels:
             if known:
                 mean = (sum(p.x for p in known) / len(known), sum(p.y for p in known) / len(known))
                 suggested = _score_json(score_at(*mean))
-                spread = round(max(math.dist(a, b) for a in known for b in known), 1)
+                spread = round(_spread(known), 1)
                 for slot in range(self.slots):
                     calibration = self.calibration_at(slot, change.after) if present[slot] else None
                     pixel = calibration.to_image(mean) if calibration else None
@@ -612,6 +663,8 @@ class RecordingLabels:
                 "cameras": cameras,
                 "suggested": suggested,
                 "spread": spread,
+                "disagree": spread is not None and spread > DISAGREEMENT,
+                "suspect": _suspect(positions),
                 "expected": expected,
             })
         if throws:
@@ -619,15 +672,20 @@ class RecordingLabels:
         return data
 
     def _derive_calibration(self, slot: int, label: CalibrationLabel) -> dict[str, Any]:
-        data: dict[str, Any] = label.to_json()
+        data: dict[str, Any] = {"accepted": [], "bull": None, **label.to_json()}
         try:
-            calibration = Calibration.from_points(label.points)
+            calibration = self._fit(slot, label)
         except CalibrationError as e:
-            data.update(matrix=None, residuals=None, problem=str(e))
+            data.update(matrix=None, lens=None, residuals=None, bull_off=None, bull_wrong=False, problem=str(e))
             return data
-        residuals = calibration.residuals(label.points)
+        residuals = calibration.residuals(label.placed)
+        bull = calibration.to_board(*label.bull) if label.bull is not None else None
+        bull_off = None if bull is None else math.hypot(*bull)
         data.update(
             matrix=calibration.to_json(),
+            lens=None if calibration.lens is None else calibration.lens.to_json(),
+            bull_off=None if bull_off is None else round(bull_off, 1),
+            bull_wrong=label.bull is not None and (bull_off is None or bull_off > BULL_TOLERANCE),
             residuals=[None if r is None else round(r, 2) for r in residuals],
             problem=None,
         )
@@ -652,6 +710,35 @@ class RecordingLabels:
 
 def _score_json(score: Score) -> dict[str, Any]:
     return {"segment": score.segment, "bed": score.bed.value}
+
+
+def _move_accepted(label: CalibrationLabel, calibration: Calibration) -> CalibrationLabel:
+    """``label`` with the points nobody placed moved to where ``calibration``
+    puts them, so they keep up when the other points are corrected."""
+    points = list(label.points)
+    for i in label.accepted:
+        pixel = calibration.to_image(CALIBRATION_POINTS[i])
+        points[i] = None if pixel is None else (round(pixel[0], 1), round(pixel[1], 1))
+    accepted = frozenset(i for i in label.accepted if points[i] is not None)
+    return replace(label, points=tuple(points), accepted=accepted)
+
+
+def _spread(positions: Sequence[Position]) -> float:
+    """The largest distance, in mm, between any two of ``positions``."""
+    return max((math.dist(a, b) for a in positions for b in positions), default=0.0)
+
+
+def _suspect(positions: Sequence[Position | None]) -> int | None:
+    """The camera slot to look at first when cameras disagree about a tip: the
+    one without which the others agree at least three times as well. None if they
+    don't disagree, or no camera stands out."""
+    known = {slot: p for slot, p in enumerate(positions) if p is not None}
+    spread = _spread(list(known.values()))
+    if len(known) < 3 or spread <= DISAGREEMENT:
+        return None
+    without = {slot: _spread([p for s, p in known.items() if s != slot]) for slot in known}
+    best = min(without, key=without.__getitem__)
+    return best if without[best] <= spread / 3 else None
 
 
 def summary(root: Path) -> list[tuple[str, Progress]]:

@@ -86,7 +86,8 @@
       </table>
       <p class="small muted">The suggested Score comes from the tips you clicked and each camera's Calibration. Check it against
         the image yourself, especially near a wire: what you enter is the truth the engine is measured against.
-        Hollow circles show where the other cameras put the tip; grey crosses are darts that were already in the board.</p>
+        Hollow circles show where the cameras together put the tip. ⚠ marks a dart that the cameras put more than 4 mm apart:
+        a tip is misplaced, or a Calibration is off. Grey crosses are darts that were already in the board.</p>
     </div>
 
     <div class="bar" id="change-bar">
@@ -143,8 +144,9 @@
       <span class="prompt">Calibration at frame</span>
       <input type="number" id="calibrate-frame" min="1"> <span id="calibrate-time" class="small muted"></span>
       <span class="small muted">Use a frame with as few darts in the board as possible. Click each point where a wire meets the
-        outside of the double ring; once four are placed the rest are proposed (hollow): drag any that are off, then accept them.
-        Right-click a point to remove it.</span>
+        outside of the double ring, and the middle of the bull as a check. Once four are placed the rest are proposed (hollow).
+        Zoom in and click or drag at least four more onto their real spots, so the lens can be corrected for, then accept
+        the rest. Right-click a point to remove it.</span>
       <button id="calibrate-done" class="primary">Done</button>
     </div>
 
@@ -160,8 +162,10 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 // Board geometry, in mm from the centre of the bull (see leagueling_darts_autoscore.geometry).
 const SEGMENTS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
 const RINGS = [6.35, 15.9, 99, 107, 162, 170];
-const POINT_ORDER = [0, 5, 10, 15, 2, 7, 12, 17, 1, 3, 4, 6, 8, 9, 11, 13, 14, 16, 18, 19];
-const pointName = (i) => `${SEGMENTS[i]}/${SEGMENTS[(i + 1) % 20]}`;
+const BULL = 20;  // the middle of the bull comes after the 20 Calibration points: a check, not part of the fit
+const LENS_POINTS = 8;  // lens distortion is corrected from this many placed points (see leagueling_darts_autoscore.calibration)
+const POINT_ORDER = [0, 5, 10, 15, BULL, 2, 7, 12, 17, 1, 3, 4, 6, 8, 9, 11, 13, 14, 16, 18, 19];
+const pointName = (i) => i === BULL ? "the middle of the bull" : `${SEGMENTS[i]}/${SEGMENTS[(i + 1) % 20]}`;
 const pointPosition = (i) => { const a = (i + 0.5) * Math.PI / 10; return [170 * Math.sin(a), 170 * Math.cos(a)]; };
 
 const BEDS = { t: "treble", d: "double", o: "outer_single", i: "inner_single", x: "outside" };
@@ -176,7 +180,9 @@ let active = 0;            // which dart of the draft is selected
 const views = ["difference", "after"];  // what each row of cameras shows
 let peek = false;          // Space held: show the frame from before
 let overlay = true;
-let calibrating = null;    // {frame, and per camera: points [[x, y] | null] x 20, proposed (the same), removed (a Set)}
+// {frame, and per camera: points [[x, y] | null] x 21 (the bull last), proposed (the same),
+//  accepted (a Set: points kept where they were proposed, not placed by hand), removed (a Set)}
+let calibrating = null;
 let returnTo = 0;          // where to go back to when adding a missed change is cancelled
 let saving = Promise.resolve();
 let edits = 0;
@@ -310,7 +316,8 @@ function itemSummary(item) {
   const label = item.label;
   if (!label) return [el("span", { class: "muted" }, `${KINDS[item.detected.kind]}?`)];
   if (label.kind !== "throw") return [el("span", {}, KINDS[label.kind])];
-  return label.throws.map((t, i) => el("span", { class: t.done ? "" : "warn" }, (i ? ", " : "") + scoreText(t)));
+  return label.throws.map((t, i) => el("span", { class: t.done ? "" : "warn" }, (i ? ", " : "") + scoreText(t),
+    t.disagree ? el("span", { class: "bad", title: `the cameras put this dart ${t.spread} mm apart` }, " ⚠") : null));
 }
 
 function renderList() {
@@ -327,8 +334,10 @@ function renderList() {
   const row = $("#items .current");
   if (row) row.scrollIntoView({ block: "nearest" });
   const p = state.progress;
+  const apart = state.items.flatMap(i => i.label && i.label.throws || []).filter(t => t.disagree).length;
   $("#progress").textContent = `${p.throws} Throws labeled` + (p.unfinished ? `, ${p.unfinished} unfinished` : "") +
-    (p.to_review ? `, ${p.to_review} changes to review` : ", every detected change reviewed");
+    (p.to_review ? `, ${p.to_review} changes to review` : ", every detected change reviewed") +
+    (apart ? `, ${apart} ⚠ cameras disagree` : "");
   $("#complete").checked = state.complete;
   const option = [...$("#recording").options].find(o => o.value === rec.name);
   if (option) option.textContent = recordingText(rec.name, p);
@@ -486,8 +495,9 @@ function render() {
     const disagree = cams.some(c => !sameScore(c.score, derived.suggested));
     suggestion.append(...[el("span", {}, `suggested ${scoreText(derived.suggested)}`),
       el("span", { class: "muted" }, ` from ${cams.length} camera${cams.length > 1 ? "s" : ""}`),
-      cams.length > 1 ? el("span", { class: derived.spread > 5 ? "bad" : derived.spread > 2 ? "warn" : "muted" },
-        `, ${derived.spread} mm apart`) : null,
+      derived.disagree ? el("b", { class: "bad" }, `, ⚠ ${derived.spread} mm apart: check ` +
+        (derived.suspect != null ? `the tip in camera ${derived.suspect + 1} first` : "the tips and the Calibrations")) :
+        cams.length > 1 ? el("span", { class: derived.spread > 2 ? "warn" : "muted" }, `, ${derived.spread} mm apart`) : null,
       disagree ? el("span", { class: "warn" }, ` (cameras disagree: ${derived.cameras.map(c => c ? scoreText(c.score) : "–").join(" / ")})`) : null,
       derived.segment != null && !sameScore(derived, derived.suggested) ? el("span", { class: "warn" }, " — differs from what you entered") : null,
     ].filter(Boolean));
@@ -576,25 +586,34 @@ function renderCameraHead(camera) {
   if (camera.row > 0) {  // the top row has the controls
     if (camera.hover) parts.push(el("span", { class: "small muted" }, `cursor: ${camera.hover}`));
   } else if (calibrating) {
-    const points = calibrating.points[slot];
-    const placed = points.filter(Boolean).length;
+    const accepted = calibrating.accepted[slot].size;
+    const placed = placedCount(slot);
     const proposed = calibrating.proposed[slot].filter(Boolean).length;
     const cal = calibrationLabel(slot, calibrating.frame);
-    parts.push(el("span", { class: "small" }, `${placed} of 20 points`));
-    if (cal && cal.residuals) {
+    parts.push(el("span", { class: "small" }, `${placed} of 20 points placed` + (accepted ? `, ${accepted} accepted` : "")));
+    if (cal && cal.residuals && placed > 4) {  // any four points fit exactly
       const worst = Math.max(...cal.residuals.filter(r => r != null));
       parts.push(el("span", { class: `small ${worst > 3 ? "warn" : "muted"}` }, `fits within ${worst.toFixed(1)} px`));
     }
+    if (cal && cal.matrix) parts.push(cal.lens ? el("span", { class: "small muted" }, "lens corrected") :
+      placed < LENS_POINTS ? el("span", { class: "small warn" }, `place ${LENS_POINTS - placed} more to correct for the lens`) : null);
+    if (cal && cal.matrix && cal.bull) {
+      parts.push(el("span", { class: `small ${cal.bull_wrong ? "bad" : "ok"}` }, (cal.bull_wrong ? "⚠ " : "") +
+        (cal.bull_off == null ? "the bull doesn't fit" : `bull ${cal.bull_off} mm off`) +
+        (cal.bull_wrong ? ": check the points" : "")));
+    }
     if (cal && cal.problem && placed) parts.push(el("span", { class: "small bad" }, cal.problem));
-    if (placed < 20 && hasImage(slot, calibrating.frame)) {
+    if (hasImage(slot, calibrating.frame)) {
       const next = nextPoint(slot);
       parts.push(el("span", { class: "small prompt" }, next == null ? "" : `click ${pointName(next)}`));
     }
     if (proposed) parts.push(el("button", { class: "small", onclick: () => acceptProposed(slot) }, `Accept ${proposed} proposed`));
-    if (placed) parts.push(el("button", { class: "small danger", onclick: () => clearCalibration(slot) }, "Clear"));
+    if (placed || accepted) parts.push(el("button", { class: "small danger", onclick: () => clearCalibration(slot) }, "Clear"));
     const others = state.calibrations[slot].filter(c => c.frame !== calibrating.frame);
     if (others.length) parts.push(el("span", { class: "small muted" },
       `also at frame ${others.map(c => c.frame).join(", ")}`));
+    camera.head.replaceChildren(...parts.filter(Boolean));
+    return;
   } else if (!hasImage(slot, draft ? draft.after : 0)) {
     parts.push(el("span", { class: "small muted" }, "no image"));
   } else {
@@ -675,14 +694,21 @@ function calibrationAt(slot, frame) {
   const usable = state.calibrations[slot].filter(c => c.matrix);
   if (!usable.length) return null;
   const before = usable.filter(c => c.frame <= frame);
-  return (before.length ? before[before.length - 1] : usable[0]).matrix;
+  return before.length ? before[before.length - 1] : usable[0];
 }
 
-function project(matrix, [x, y]) {
+// Where a spot on the board, in mm, is in the image, as leagueling_darts_autoscore.calibration has it.
+function project({ matrix, lens }, [x, y]) {
   const u = matrix[0][0] * x + matrix[0][1] * y + matrix[0][2];
   const v = matrix[1][0] * x + matrix[1][1] * y + matrix[1][2];
   const w = matrix[2][0] * x + matrix[2][1] * y + matrix[2][2];
-  return w > 1e-12 ? [u / w, v / w] : null;
+  if (w <= 1e-12) return null;
+  if (!lens) return [u / w, v / w];
+  const [cx, cy] = lens.centre, dx = u / w - cx, dy = v / w - cy;
+  const root = 1 - 4 * lens.k * (dx * dx + dy * dy) / (lens.scale * lens.scale);
+  if (root < 0) return null;
+  const bend = 2 / (1 + Math.sqrt(root));
+  return [cx + dx * bend, cy + dy * bend];
 }
 
 // Drawing
@@ -707,20 +733,20 @@ function drawCamera(camera) {
   g.drawImage(camera.image, -z.x * z.scale, -z.y * z.scale, camera.image.width * z.scale, camera.image.height * z.scale);
   const frame = shownFrame(camera.row);
   const label = calibrating ? calibrationLabel(camera.slot, frame) : null;
-  const matrix = calibrating ? label && label.matrix : calibrationAt(camera.slot, frame);
-  if (overlay && matrix) drawBoard(g, camera, matrix, ratio);
+  const calibration = calibrating ? label : calibrationAt(camera.slot, frame);
+  if (overlay && calibration && calibration.matrix) drawBoard(g, camera, calibration, ratio);
   if (calibrating) drawCalibration(g, camera, ratio);
   else drawTips(g, camera, ratio);
 }
 
-function drawBoard(g, camera, matrix, ratio) {
+function drawBoard(g, camera, calibration, ratio) {
   g.strokeStyle = "rgba(80, 255, 120, .55)";
   g.lineWidth = ratio;
   const path = (points) => {
     g.beginPath();
     let pen = false;
     for (const p of points) {
-      const q = project(matrix, p);
+      const q = project(calibration, p);
       if (!q) { pen = false; continue; }
       const [x, y] = toCanvas(camera, q);
       if (pen) g.lineTo(x, y); else g.moveTo(x, y);
@@ -735,7 +761,8 @@ function drawBoard(g, camera, matrix, ratio) {
   }
   for (let i = 0; i < 20; i++) {
     const a = (i + 0.5) * Math.PI / 10;
-    path([[15.9 * Math.sin(a), 15.9 * Math.cos(a)], [170 * Math.sin(a), 170 * Math.cos(a)]]);
+    // Several steps, as a lens bends straight wires.
+    path([15.9, 50, 90, 130, 170].map(r => [r * Math.sin(a), r * Math.cos(a)]));
   }
 }
 
@@ -795,13 +822,14 @@ function drawCalibration(g, camera, ratio) {
   const slot = camera.slot;
   const cal = calibrationLabel(slot, calibrating.frame);
   g.font = `${11 * ratio}px system-ui`;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i <= BULL; i++) {
     const placed = calibrating.points[slot][i];
     const point = placed || calibrating.proposed[slot][i];
     if (!point) continue;
     const [x, y] = toCanvas(camera, point);
     const residual = cal && cal.residuals && placed ? cal.residuals[i] : null;
-    const colour = residual != null && residual > 3 ? "#ff5b5b" : placed ? "#ffd33d" : "#ffffff";
+    const wrong = i === BULL ? cal && cal.bull_wrong : residual != null && residual > 3;
+    const colour = wrong ? "#ff5b5b" : placed && !calibrating.accepted[slot].has(i) ? "#ffd33d" : "#ffffff";
     g.strokeStyle = "#000";
     g.lineWidth = 3 * ratio;
     g.beginPath(); g.arc(x, y, 5 * ratio, 0, 2 * Math.PI); g.stroke();
@@ -811,7 +839,7 @@ function drawCalibration(g, camera, ratio) {
     g.beginPath(); g.arc(x, y, 5 * ratio, 0, 2 * Math.PI); g.stroke();
     g.setLineDash([]);
     g.fillStyle = colour;
-    g.fillText(pointName(i), x + 7 * ratio, y - 7 * ratio);
+    g.fillText(i === BULL ? "bull" : pointName(i), x + 7 * ratio, y - 7 * ratio);
   }
 }
 
@@ -836,6 +864,7 @@ function attachPointer(camera) {
     if (down.grabbed != null) {
       const p = toImage(camera, e);
       calibrating.proposed[camera.slot][down.grabbed] = null;
+      calibrating.accepted[camera.slot].delete(down.grabbed);
       calibrating.points[camera.slot][down.grabbed] = p;
       drawSlot(camera.slot);
       return;
@@ -890,21 +919,33 @@ async function hover(camera, event) {
 
 function startCalibrating(frame) {
   frame = frame ?? (draft ? draft.before : firstFrame());
-  calibrating = { frame, points: [], proposed: [], removed: [] };
+  calibrating = { frame, points: [], proposed: [], accepted: [], removed: [] };
   for (let slot = 0; slot < rec.slots; slot++) {
     const existing = calibrationLabel(slot, frame);
-    calibrating.points.push(existing ? clone(existing.points) : Array(20).fill(null));
-    calibrating.proposed.push(Array(20).fill(null));
+    calibrating.points.push(existing ? clone([...existing.points, existing.bull]) : Array(21).fill(null));
+    calibrating.proposed.push(Array(21).fill(null));
+    calibrating.accepted.push(new Set(existing ? existing.accepted : []));
     calibrating.removed.push(new Set(existing && existing.matrix ? existing.points.flatMap((p, i) => p ? [] : [i]) : []));
     if (!existing) {
       // Start from the Calibration in use, for the labeler to check.
-      const matrix = calibrationAt(slot, frame);
-      if (matrix) calibrating.proposed[slot] = Array.from({ length: 20 }, (_, i) => project(matrix, pointPosition(i)));
+      const inUse = calibrationAt(slot, frame);
+      if (inUse) propose(slot, inUse);
     }
   }
   fitAll(true);
   render();
 }
+
+// Propose every point that hasn't been placed, where a Calibration puts it. Not
+// the bull: it's there to check the Calibration, so it has to be found by eye.
+function propose(slot, calibration) {
+  calibrating.proposed[slot] = calibrating.points[slot].map((p, i) =>
+    p || i === BULL || calibrating.removed[slot].has(i) ? null : project(calibration, pointPosition(i)));
+}
+
+// How many Calibration points were placed by hand.
+const placedCount = (slot) =>
+  calibrating.points[slot].filter((p, i) => p && i !== BULL && !calibrating.accepted[slot].has(i)).length;
 
 function stopCalibrating() {
   calibrating = null;
@@ -922,7 +963,7 @@ function nearestPoint(camera, event) {
   const p = toImage(camera, event);
   const reach = 12 * (window.devicePixelRatio || 1) / camera.zoom.scale;
   let best = null, distance = reach;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i <= BULL; i++) {
     const q = calibrating.points[camera.slot][i] || calibrating.proposed[camera.slot][i];
     if (q && Math.hypot(q[0] - p[0], q[1] - p[1]) < distance) { best = i; distance = Math.hypot(q[0] - p[0], q[1] - p[1]); }
   }
@@ -936,18 +977,17 @@ function calibrationClick(camera, event, p, button) {
     if (near == null) return;
     calibrating.points[slot][near] = null;
     calibrating.proposed[slot][near] = null;
+    calibrating.accepted[slot].delete(near);
     calibrating.removed[slot].add(near);
   } else if (button === 0) {
-    if (near != null) {  // a click on a proposed point accepts it where it is
-      calibrating.points[slot][near] = calibrating.points[slot][near] || calibrating.proposed[slot][near];
-      calibrating.proposed[slot][near] = null;
-    } else {
-      const next = nextPoint(slot);
-      if (next == null) return;
-      calibrating.points[slot][next] = [round1(p[0]), round1(p[1])];
-      calibrating.proposed[slot][next] = null;
-      calibrating.removed[slot].delete(next);
-    }
+    // A click near a point that was only proposed places it where the click is; one that was placed has to be dragged.
+    if (near != null && calibrating.points[slot][near] && !calibrating.accepted[slot].has(near)) return;
+    const index = near ?? nextPoint(slot);
+    if (index == null) return;
+    calibrating.points[slot][index] = [round1(p[0]), round1(p[1])];
+    calibrating.proposed[slot][index] = null;
+    calibrating.accepted[slot].delete(index);
+    calibrating.removed[slot].delete(index);
   } else {
     return;
   }
@@ -955,16 +995,22 @@ function calibrationClick(camera, event, p, button) {
 }
 
 function acceptProposed(slot) {
+  // Accepted points don't count towards the fit, as they follow from it. But with fewer than four placed, these were
+  // proposed by the Calibration of another frame, which this confirms for this frame: then they are what there is to fit.
+  const follow = placedCount(slot) >= 4;
   calibrating.proposed[slot].forEach((p, i) => {
-    if (p && !calibrating.points[slot][i]) calibrating.points[slot][i] = [round1(p[0]), round1(p[1])];
+    if (!p || calibrating.points[slot][i]) return;
+    calibrating.points[slot][i] = [round1(p[0]), round1(p[1])];
+    if (follow) calibrating.accepted[slot].add(i);
   });
-  calibrating.proposed[slot] = Array(20).fill(null);
+  calibrating.proposed[slot] = Array(21).fill(null);
   saveCalibration(slot);
 }
 
 function clearCalibration(slot) {
-  calibrating.points[slot] = Array(20).fill(null);
-  calibrating.proposed[slot] = Array(20).fill(null);
+  calibrating.points[slot] = Array(21).fill(null);
+  calibrating.proposed[slot] = Array(21).fill(null);
+  calibrating.accepted[slot].clear();
   calibrating.removed[slot].clear();
   saveCalibration(slot);
 }
@@ -972,19 +1018,21 @@ function clearCalibration(slot) {
 function saveCalibration(slot) {
   const frame = calibrating.frame;
   const points = calibrating.points[slot].map(p => p && [round1(p[0]), round1(p[1])]);
-  const placed = points.filter(Boolean).length;
+  const bull = points.pop();
+  const accepted = [...calibrating.accepted[slot]];
+  const placed = placedCount(slot);
   render();
-  if (placed > 0 && placed < 4) return;  // not enough to fit yet: keep them here until there are
+  if ((points.some(Boolean) || bull) && placed < 4) return;  // not enough to fit yet: keep them here until there are
   saving = saving.then(async () => {
     try {
-      if (placed) state = await api("PUT", `${base()}/calibrations/${slot + 1}`, { frame, points });
+      if (placed) state = await api("PUT", `${base()}/calibrations/${slot + 1}`, { frame, points, accepted, bull });
       else if (calibrationLabel(slot, frame)) state = await api("DELETE", `${base()}/calibrations/${slot + 1}/${frame}`);
       showError(null);
       const cal = calibrationLabel(slot, frame);
       if (calibrating && calibrating.frame === frame && cal && cal.matrix) {
-        // Propose every point that hasn't been placed, where the fit puts it.
-        calibrating.proposed[slot] = calibrating.points[slot].map((p, i) =>
-          p || calibrating.removed[slot].has(i) ? null : project(cal.matrix, pointPosition(i)));
+        // The accepted points move along with the fit.
+        for (const i of calibrating.accepted[slot]) calibrating.points[slot][i] = cal.points[i] || calibrating.points[slot][i];
+        propose(slot, cal);
       }
     } catch (e) {
       showError(e);

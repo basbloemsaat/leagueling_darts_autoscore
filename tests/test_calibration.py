@@ -4,7 +4,13 @@ import numpy as np
 import pytest
 
 from leagueling_darts_autoscore import synthetic
-from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, point_name
+from leagueling_darts_autoscore.calibration import (
+    CALIBRATION_POINTS,
+    Calibration,
+    CalibrationError,
+    Lens,
+    point_name,
+)
 from leagueling_darts_autoscore.geometry import STANDARD, score_at
 from leagueling_darts_autoscore.score import Bed
 
@@ -137,3 +143,50 @@ def test_fit_refuses_a_mirrored_board():
     mirrored = [(1280 - x, y) for x, y in seen()]
     with pytest.raises(CalibrationError, match="mirrored"):
         fit(mirrored, tolerance=5, min_points=8)
+
+
+# Lens distortion
+
+SIZE = (1280, 720)
+LENS = Lens.for_image(-0.1, SIZE)
+
+
+def seen_through(lens, position):
+    return tuple(float(v) for v in lens.bend(np.array(project(VIEW, position))))
+
+
+def test_a_lens_bends_and_straightens():
+    corner = np.array([[100.0, 50.0]])
+    bent = LENS.bend(corner)
+    # Barrel distortion pulls the corners towards the middle of the image.
+    assert np.linalg.norm(bent - LENS.centre) < np.linalg.norm(corner - LENS.centre) - 10
+    assert LENS.straighten(bent) == pytest.approx(corner)
+    assert LENS.bend(np.array(LENS.centre)) == pytest.approx(LENS.centre)
+
+
+def test_lens_distortion_is_fitted_from_enough_points():
+    points = [seen_through(LENS, p) for p in CALIBRATION_POINTS]
+    eight = [p if i % 5 in (0, 2) else None for i, p in enumerate(points)]
+    spots = [(0, 0), (60, 70), (-100, 20), (30, -103)]
+
+    def worst(calibration):
+        return max(math.dist(calibration.to_board(*seen_through(LENS, s)), s) for s in spots)
+
+    for given in (points, eight):
+        calibration = Calibration.from_points(given, SIZE)
+        assert calibration.lens.k == pytest.approx(LENS.k, abs=0.01)
+        assert worst(calibration) < 0.5
+        assert calibration.to_image((60, 70)) == pytest.approx(seen_through(LENS, (60, 70)), abs=0.5)
+    assert worst(Calibration.from_points(points)) > 1  # what it corrects
+
+
+def test_no_lens_is_fitted_without_enough_points_or_distortion():
+    points = seen()
+    seven = [p if i % 3 == 0 else None for i, p in enumerate(points)]
+    assert Calibration.from_points(seven, SIZE).lens is None
+    assert Calibration.from_points(points).lens is None  # the size of the image isn't known
+    assert Calibration.from_points(points, (64, 48)).lens is None  # not the image these points are in
+    higher = np.array([[1, 0, 0], [0, 1, -40], [0, 0, 1]]) @ VIEW  # so that every point is in the image
+    straight = Calibration.from_points(seen(higher), SIZE)
+    assert straight.lens.k == pytest.approx(0, abs=1e-3)
+    assert straight.to_board(*project(higher, (12.5, -80))) == pytest.approx((12.5, -80), abs=0.05)
