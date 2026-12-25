@@ -4,7 +4,8 @@ and evaluation. See ``docs/recording-format.md`` for what's on disk.
 The Recorder is offered every FrameSet the engine processes and keeps about
 ``RECORDING_FPS`` of them. JPEG encoding and writing happen in a background
 thread; if the disk can't keep up, frames are dropped rather than slowing
-down detection.
+down detection. Frames in which nothing changed can be left out, so a Board
+where nobody plays hardly writes anything.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import numpy as np
 
 from leagueling_darts_autoscore._version import __version__
 from leagueling_darts_autoscore.camera import Frame, FrameSet
-from leagueling_darts_autoscore.change import Change
+from leagueling_darts_autoscore.change import Change, DetectorConfig, prepare, same
 from leagueling_darts_autoscore.throw import format_timestamp
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,13 @@ JPEG_QUALITY = 90
 MIN_FREE_BYTES = 1 << 30
 """A Recording stops before the disk has less than this free."""
 MAX_QUEUED_FRAMES = 8
+UNCHANGED_KEPT = 4
+"""If unchanged frames are left out: how many are kept after something
+changed, enough for replaying change detection to see that it's over."""
+UNCHANGED_INTERVAL = 60.0
+"""And seconds between those that are kept after that. If the power fails, no more than this is missing."""
+UNCHANGED_HELD = 2
+"""And how many are kept just before something changes."""
 MAXIMUM_LENGTH = "maximum length"
 """Why a Recording stopped, if a new one took over."""
 INTERRUPTED = "interrupted"
@@ -72,6 +80,7 @@ class RecorderStatus:
     started: datetime
     frames: int
     dropped: int
+    skipped: int
     bytes: int
     stopped: bool
     stop_reason: str | None
@@ -90,9 +99,12 @@ class Recorder:
         min_free_bytes: int = MIN_FREE_BYTES,
         max_queued: int = MAX_QUEUED_FRAMES,
         first_frame: int = 1,
+        skip_unchanged: DetectorConfig | None = None,
     ) -> None:
         """``first_frame`` is the number of its first frame: if it takes over
-        from another Recording, the numbering goes on."""
+        from another Recording, the numbering goes on. If ``skip_unchanged``
+        is given, most frames are left out in which nothing changed, going by
+        its ``min_change``, as compaction does."""
         if not is_valid_name(name):
             raise RecordingError(f"invalid Recording name {name!r}")
         root.mkdir(parents=True, exist_ok=True)
@@ -118,9 +130,19 @@ class Recorder:
         self._next_frame = first_frame
         self._frames = 0
         self._dropped = 0
+        self._skipped = 0
         self._bytes = 0
         self._stopped = False
         self._stop_reason: str | None = None
+        self._skip_unchanged = skip_unchanged
+        # The current run of frames that are the same; only the writing thread uses these.
+        self._reference: list[np.ndarray | None] | None = None
+        """The first frame of the run, prepared for comparing."""
+        self._run_length = 0
+        """How many frames of the run there have been, since the last change that was over."""
+        self._held: list[tuple[int, FrameSet]] = []
+        """Its latest frames, which are only written if they turn out to be the last."""
+        self._written_at = 0.0
         self._metadata = {
             "format": FORMAT,
             "leagueling_darts_autoscore_version": __version__,
@@ -170,8 +192,8 @@ class Recorder:
     def status(self) -> RecorderStatus:
         with self._lock:
             return RecorderStatus(
-                self.name, self._started, self._frames, self._dropped, self._bytes,
-                self._stopped, self._stop_reason,
+                self.name, self._started, self._frames, self._dropped, self._skipped,
+                self._bytes, self._stopped, self._stop_reason,
             )
 
     def stop(self, reason: str = "stopped") -> RecorderStatus:
@@ -191,9 +213,15 @@ class Recorder:
             while (item := self._queue.get()) is not None:
                 kind, value = item
                 if kind == "change":
+                    # The frames on either side of a change are kept: the last ones, and the next.
+                    if not self._write_held():
+                        break
+                    self._run_length = 0
                     self._write_change(value)
-                elif not self._write_frames(*value):
+                elif not self._keep(*value):
                     break
+            else:
+                self._write_held()
         except Exception as e:  # noqa: BLE001 - a full or broken disk must not take the engine down
             log.exception("Recording %s failed", self.name)
             with self._lock:
@@ -205,10 +233,41 @@ class Recorder:
             self._metadata["stopped"] = format_timestamp(datetime.now(UTC))
             with self._lock:
                 self._metadata.update(
-                    frames=self._frames, dropped=self._dropped, bytes=self._bytes, stop_reason=self._stop_reason
+                    frames=self._frames, dropped=self._dropped, skipped=self._skipped, bytes=self._bytes,
+                    stop_reason=self._stop_reason,
                 )
             self._write_metadata()
             log.info("Recording %s finished: %s, %d frames", self.name, self._stop_reason, self._frames)
+
+    def _keep(self, number: int, frames: FrameSet) -> bool:
+        """Writes one set of frames, unless nothing changed; returns False if the Recording must stop."""
+        config = self._skip_unchanged
+        if config is None:
+            return self._write_frames(number, frames)
+        images = [None if frame is None else prepare(frame.image, config) for frame in frames.frames]
+        if self._reference is None or not same(self._reference, images, config):
+            if not self._write_held():
+                return False
+            self._reference, self._run_length = images, 0
+        self._run_length += 1
+        if self._run_length <= UNCHANGED_KEPT or frames.at - self._written_at >= UNCHANGED_INTERVAL:
+            self._skip_held(0)
+            self._written_at = frames.at
+            return self._write_frames(number, frames)
+        self._held.append((number, frames))
+        self._skip_held(UNCHANGED_HELD)
+        return True
+
+    def _write_held(self) -> bool:
+        held, self._held = self._held, []
+        return all(self._write_frames(number, frames) for number, frames in held)
+
+    def _skip_held(self, keep: int) -> None:
+        """Leaves out the frames held, except the latest ``keep``."""
+        count = max(0, len(self._held) - keep)
+        del self._held[:count]
+        with self._lock:
+            self._skipped += count
 
     def _write_frames(self, number: int, frames: FrameSet) -> bool:
         """Writes one set of frames; returns False if the Recording must stop."""
@@ -294,6 +353,7 @@ class RecordingInfo:
             "complete": self.complete,
             "stop_reason": m.get("stop_reason"),
             "compacted": m.get("compacted"),
+            "skipped": m.get("skipped"),
         }
 
 
@@ -397,7 +457,7 @@ def finish_interrupted(directory: Path, cancelled: Callable[[], bool] = lambda: 
         write_lines(directory / FRAMES, [json.dumps(entry) + "\n" for entry in frames])
         write_lines(directory / CHANGES, [json.dumps(change) + "\n" for change in changes])
         metadata.update(stopped=frames[-1]["time"] if frames else metadata.get("started"), frames=len(frames),
-                        dropped=None, bytes=size, stop_reason=INTERRUPTED)
+                        dropped=None, skipped=None, bytes=size, stop_reason=INTERRUPTED)
         write_metadata(directory, metadata)
     log.info("finished %s, which was interrupted: %d frames, %d damaged", directory.name, len(frames),
              found - len(frames))

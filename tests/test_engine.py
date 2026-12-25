@@ -490,7 +490,8 @@ def test_a_new_recording_takes_over_without_missing_frames(unattended, monkeypat
     assert [i.metadata["stop_reason"] for i in infos] == ["maximum length"] * (len(infos) - 1) + ["stopped"]
     assert all(i.complete and i.metadata["dropped"] == 0 and "compacted" in i.metadata for i in infos)
     for info in infos[:-1]:  # 2 seconds at 4 frames per second, before compacting
-        assert 8 <= info.metadata["frames"] + info.metadata["compacted"]["removed"] <= 9
+        m = info.metadata
+        assert 8 <= m["frames"] + m["skipped"] + m["compacted"]["removed"] <= 9
     # Compacting keeps the first and last frame, so these are the frames on either side of each split.
     times = [[datetime.fromisoformat(line["time"]) for line in frame_lines(engine, i.name)] for i in infos]
     for old, new in zip(times, times[1:], strict=False):
@@ -608,7 +609,7 @@ def test_a_recording_is_left_alone_until_its_finished(unattended, tmp_path, monk
 
 def test_a_recording_stopped_by_a_restart_is_compacted_after_it(unattended):
     engine = unattended(compact_recordings=True)
-    name = wait_for(lambda: (r := recording(engine)) and r["frames"] > 5 and r)["name"]
+    name = wait_for(lambda: (r := recording(engine)) and r["skipped"] and r)["name"]
     engine.stop()
     assert metadata(engine, name)["to_compact"] is True and "compacted" not in metadata(engine, name)
     again = unattended(compact_recordings=True, record_automatically=False)

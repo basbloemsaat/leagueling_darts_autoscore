@@ -132,3 +132,12 @@ def test_a_dataset_needs_images_for_both(tmp_path):
         write_dataset(recordings, tmp_path / "two", validation_split(["board3-*"]))
     with pytest.raises(DatasetError, match="not a Recording"):
         find_recordings([tmp_path / "nowhere"])
+
+
+def test_the_size_of_the_images_counts_not_the_resolution_asked_for(tmp_path):
+    recording = make(tmp_path)
+    path = recording.directory / "recording.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "resolution": "1920x1080"}))
+    write_dataset([recording.directory], tmp_path / "out", lambda r, frame: frame == 11)
+    tip = (tmp_path / "out" / "labels" / "train" / "board3-test_cam1_000004.txt").read_text().splitlines()[0].split()
+    assert [float(v) for v in tip[1:3]] == pytest.approx([100 / 1280, 100 / 720], abs=1e-4)

@@ -19,7 +19,8 @@ is kept, so Labels and detected changes stay valid.
 Compacting can be interrupted at any moment without harm: until the new
 ``frames.jsonl`` is in place nothing has changed, and after that there are
 only images left over that nothing refers to, which compacting again removes.
-The engine compacts each Recording when it stops, with a ``Compactor``.
+The engine compacts each Recording when it stops, with a ``Compactor``. The
+Recorder has already left out most frames of long runs by then.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from leagueling_darts_autoscore.change import DetectorConfig, difference, prepare
+from leagueling_darts_autoscore.change import DetectorConfig, prepare, same
 from leagueling_darts_autoscore.labels import FrameInfo, load, read_detected_changes, read_frame_index
 from leagueling_darts_autoscore.recording import (
     FRAMES,
@@ -109,7 +110,7 @@ def compact(
         if cancelled is not None and cancelled():
             raise Cancelled(info.name)
         images = _read_prepared(directory, entry, config)
-        if images is not None and reference is not None and _same(reference, images, config):
+        if images is not None and reference is not None and same(reference, images, config):
             run.append(entry["frame"])
             continue
         kept.update(_keep_of(run, keep))
@@ -149,17 +150,6 @@ def _keep_of(run: list[int], keep: int) -> list[int]:
     if len(run) <= keep:
         return run
     return [run[round(i * (len(run) - 1) / (keep - 1))] for i in range(keep)]
-
-
-def _same(reference: list[np.ndarray | None], images: list[np.ndarray | None], config: DetectorConfig) -> bool:
-    for a, b in zip(reference, images, strict=True):
-        if (a is None) != (b is None):
-            return False
-        if a is None or b is None:
-            continue
-        if a.shape != b.shape or difference(a, b, config)[0] >= config.min_change:
-            return False
-    return True
 
 
 def _read_prepared(directory: Path, entry: dict[str, Any], config: DetectorConfig

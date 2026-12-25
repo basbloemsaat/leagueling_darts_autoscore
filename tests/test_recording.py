@@ -8,7 +8,8 @@ import pytest
 from conftest import write_recording
 
 from leagueling_darts_autoscore.camera import Frame, FrameSet
-from leagueling_darts_autoscore.change import CameraChange, Change, ChangeKind
+from leagueling_darts_autoscore.change import CameraChange, Change, ChangeDetector, ChangeKind, DetectorConfig
+from leagueling_darts_autoscore.labels import read_detected_changes, read_frame_index
 from leagueling_darts_autoscore.recording import (
     Recorder,
     RecordingError,
@@ -239,3 +240,59 @@ def test_a_recording_in_progress_isnt_finished(tmp_path):
     with pytest.raises(RecordingError, match="still being recorded"):
         finish_interrupted(tmp_path / "board1-test")
     assert recorder.stop().frames == 4 and read_info(tmp_path / "board1-test").metadata["stop_reason"] == "stopped"
+
+
+def test_unchanged_frames_can_be_left_out(tmp_path):
+    recorder = Recorder(tmp_path, "idle", {"cameras": ["a", "b", ""]}, 3, max_queued=10_000,
+                        skip_unchanged=DetectorConfig())
+    for i in range(1500):  # 150 seconds in which nothing happens
+        recorder.offer(frame_set(i / 10, value=100))
+    status = recorder.stop()
+    info = read_info(tmp_path / "idle")
+    lines = [json.loads(line) for line in (tmp_path / "idle" / "frames.jsonl").read_text().splitlines()]
+    times = [line["t"] for line in lines]
+    assert times[:4] == pytest.approx([0, 0.3, 0.5, 0.8], abs=0.11)
+    assert times[4:-2] == pytest.approx([60.8, 120.8], abs=0.6)
+    assert len(times) == 8 and times[-1] == pytest.approx(149.8, abs=0.2)
+    # The last frame is there, so numbering goes on from it in the next Recording.
+    assert lines[-1]["frame"] == recorder.next_frame - 1 == status.frames + status.skipped
+    assert info.metadata["skipped"] == status.skipped and info.metadata["dropped"] == 0
+    assert len(list((tmp_path / "idle").glob("cam1/*.jpg"))) == info.metadata["frames"] == 8
+
+
+def test_leaving_out_unchanged_frames_keeps_those_around_changes(tmp_path):
+    from test_change import board, noisy, with_dart, with_hand
+
+    empty = board(1)
+    one = with_dart(empty)
+    two = with_dart(one, x=250, y=300)
+
+    def shown(t):
+        for until, image in ((8, empty), (15, one), (24, two), (26, with_hand(two))):
+            if t < until:
+                return image
+        return empty
+
+    recorders = [Recorder(tmp_path, name, {"cameras": ["a"]}, 1, max_queued=10_000, skip_unchanged=skip)
+                 for name, skip in (("all", None), ("some", DetectorConfig()))]
+    detector = ChangeDetector(1)
+    for i in range(340):
+        t = i / 10
+        frames = FrameSet(EPOCH + timedelta(seconds=t), t, (Frame(noisy(shown(t), t), t, i + 1),))
+        change = detector.feed(frames)
+        for recorder in recorders:
+            recorder.offer(frames)
+            if change is not None:
+                recorder.add_change(change)
+    everything, some = (r.stop() for r in recorders)
+    assert some.frames < everything.frames / 2 and some.frames + some.skipped == everything.frames
+
+    found = [read_detected_changes(tmp_path / n, read_frame_index(tmp_path / n)) for n in ("all", "some")]
+    assert [c.kind for c in found[0]] == ["throw", "throw", "takeout"]
+    assert found[0] == found[1]  # the same frames before and after each change
+
+    replayed = []
+    for name in ("all", "some"):
+        detector = ChangeDetector(1)
+        replayed.append([c.kind for f in read_frames(tmp_path / name) if (c := detector.feed(f))])
+    assert replayed[0] == replayed[1] == [c.kind for c in found[0]]

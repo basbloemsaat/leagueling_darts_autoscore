@@ -6,9 +6,9 @@ Recording also starts by itself when the engine starts, as soon as a camera give
 
 ## Why 4 frames per second
 
-A Recording keeps about 4 frames per second from each camera, while change detection runs live at 10. That's enough to see the board before and after every dart, and to replay change detection, which works on capture times rather than frame counts, so it behaves the same at either rate. Three 720p cameras come to roughly 3.5 GB per hour. A Recording stops by itself when the disk has less than 1 GB free.
+A Recording keeps about 4 frames per second from each camera, while change detection runs live at 10. That's enough to see the board before and after every dart, and to replay change detection, which works on capture times rather than frame counts, so it behaves the same at either rate. Three 720p cameras come to roughly 3.5 GB per hour if every frame is kept. A Recording stops by itself when the disk has less than 1 GB free.
 
-Most of that is the board standing still between darts. The engine [compacts](#compacting) each Recording when it stops, which removes most of those frames.
+Most of that would be the board standing still between darts. So unless compacting is switched off, most of those frames aren't written at all, and the engine [compacts](#compacting) each Recording when it stops.
 
 ## Layout
 
@@ -42,13 +42,14 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
   "stopped": "2026-12-20T22:15:42.880Z",
   "frames": 10971,
   "dropped": 0,
+  "skipped": 5210,
   "bytes": 2534178811,
   "stop_reason": "stopped",
   "compacted": {"time": "2026-12-21T10:02:13.411Z", "keep": 4, "removed": 8204}
 }
 ```
 
-`stopped` is null while recording. If leagueling darts autoscore crashed or lost power during the Recording, it stays null until leagueling darts autoscore starts again and finishes the Recording: `stopped` is then the time of the last frame, `dropped` is null, and frames and changes that were only partly written are left out. `dropped` counts frames skipped because the disk couldn't keep up. `stop_reason` is `stopped`, `maximum length` (a new Recording took over), `leagueling darts autoscore stopped`, `disk almost full`, `interrupted` (it was finished afterwards), or `error: ...`. `to_compact` is true from when the Recording stopped until it has been compacted, if it's to be. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
+`stopped` is null while recording. If leagueling darts autoscore crashed or lost power during the Recording, it stays null until leagueling darts autoscore starts again and finishes the Recording: `stopped` is then the time of the last frame, `dropped` is null, up to a minute in which nothing changed can be missing at the end, and frames and changes that were only partly written are left out. `dropped` counts frames that are missing because the disk couldn't keep up, and `skipped` those left out while recording because nothing changed (null if it was interrupted; not there in older Recordings). `stop_reason` is `stopped`, `maximum length` (a new Recording took over), `leagueling darts autoscore stopped`, `disk almost full`, `interrupted` (it was finished afterwards), or `error: ...`. `to_compact` is true from when the Recording stopped until it has been compacted, if it's to be. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
 
 ### frames.jsonl
 
@@ -58,7 +59,7 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
 
 | Field     | Meaning |
 |-----------|---------|
-| `frame`   | Frame number. Numbers only go up; in a compacted Recording, some are left out. They start at 1, unless the Recording took over from another one: then they go on from its last frame, so if the numbers follow on, nothing is missing in between. |
+| `frame`   | Frame number. Numbers only go up; some are left out, because nothing changed or by compacting. They start at 1, unless the Recording took over from another one: then they go on from its last frame, so if the numbers follow on, nothing is missing in between. |
 | `t`       | Seconds since the first frame, from a clock that never jumps. Use this for timing. |
 | `time`    | Wall-clock time (UTC), for matching against what people noted down. |
 | `cameras` | Per camera slot: seconds since the first frame at which that camera captured its image, or null if the slot had no current image (so there's no JPEG either). |
@@ -90,7 +91,7 @@ The live engine sees 10 frames per second, so `t_before` and `t_after` don't alw
 
 ## Compacting
 
-The engine compacts each Recording in the background as soon as it stops, unless **Compact Recordings when they stop** is switched off in the web interface's settings. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that takes seconds for a short one, and can take several minutes per hour of play on a Raspberry Pi. Nor can one be deleted or compacted while it's being downloaded. Compacting is safe to interrupt: if leagueling darts autoscore stops while compacting, the Recording is left as it was. When leagueling darts autoscore starts, it finishes the Recordings that were interrupted, and compacts those and any others it hadn't got round to. A Recording made with the setting off is left alone; it has a **Compact** button in the web interface.
+Unless **Compact Recordings** is switched off in the web interface's settings, the engine already leaves out most frames in which nothing changed while it records. It keeps every frame in which something moves, the first 4 after a change, the last 2 before one, and one a minute in between. Then it compacts each Recording in the background as soon as it stops. A change of the setting applies from the next Recording on. It does so at low priority, so live detection isn't held up. While a Recording is being compacted it can't be downloaded or deleted; that takes seconds for a short one, and can take several minutes per hour of play on a Raspberry Pi. Nor can one be deleted or compacted while it's being downloaded. Compacting is safe to interrupt: if leagueling darts autoscore stops while compacting, the Recording is left as it was. When leagueling darts autoscore starts, it finishes the Recordings that were interrupted, and compacts those and any others it hadn't got round to. A Recording made with the setting off is left alone; it has a **Compact** button in the web interface.
 
 Downloaded Recordings can be compacted with the `compact` command, too:
 

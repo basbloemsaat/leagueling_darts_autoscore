@@ -20,23 +20,13 @@ git clone <repository URL> leagueling_darts_autoscore
 cd leagueling_darts_autoscore
 ```
 
-Install leagueling darts autoscore, together with its own copy of Python, into `/opt/leagueling_darts_autoscore`:
+Install leagueling darts autoscore and its service, and start it:
 
 ```sh
-sudo env UV_TOOL_DIR=/opt/leagueling_darts_autoscore/tools UV_TOOL_BIN_DIR=/opt/leagueling_darts_autoscore/bin \
-    UV_PYTHON_INSTALL_DIR=/opt/leagueling_darts_autoscore/python \
-    "$(command -v uv)" tool install --managed-python --python 3.12 .
+deploy/install.sh
 ```
 
-This takes about 450 MB, mostly OpenCV, ONNX Runtime and Python. Everything leagueling darts autoscore runs lives under `/opt/leagueling_darts_autoscore`, so the service doesn't depend on any user's home directory or on the distribution's Python version.
-
-Install the service and start it:
-
-```sh
-sudo cp deploy/leagueling_darts_autoscore.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now leagueling_darts_autoscore
-```
+It asks for your password, as it uses `sudo`. It installs leagueling darts autoscore together with its own copy of Python into `/opt/leagueling_darts_autoscore`, with exactly the package versions in `uv.lock`, which are the ones it was tested with. This takes about 450 MB, mostly OpenCV, ONNX Runtime and Python. Everything leagueling darts autoscore runs lives there, so the service doesn't depend on any user's home directory or on the distribution's Python version.
 
 The service runs as a throwaway user of its own, with access to the cameras but not to anyone's files. It starts when the computer boots, and is restarted if it ever crashes.
 
@@ -56,7 +46,7 @@ Open `http://<computer>:8080/` from a phone or laptop on the same network, using
 4. Leave the **camera resolution** at 1280×720, the full resolution of the OV9732 cameras in Autodarts-compatible rigs. Images are used at that resolution everywhere, so a lower one costs precision. Cameras are read 10 times a second: choose a lower resolution only if a camera stays well below 10 fps, which is shown under its image. After changing it, the cameras are calibrated afresh; a Calibration made by hand has to be made again.
 5. **Adjust the image** of each camera, with the lighting as it is during play and nobody in front of the board. Webcams keep adjusting exposure, white balance and focus by themselves, which makes the image change when nothing on the board did, and makes the cameras look different from each other. Under each camera, press **Adjust image**, wait until the image looks right, and press **Keep as it is now**. Then correct what's needed: the wires and a dart's point should be sharp, white areas shouldn't be washed out, and white should look the same in every camera. A shorter exposure with more light is better than a longer one, and one close to 100 ms leaves a camera too little time for 10 frames per second. What can be adjusted depends on the camera. Do this before making Recordings: cameras can't be adjusted while recording.
 6. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
-7. Leave **Start recording automatically** on to collect footage without anyone looking after the Board: recording then starts whenever the computer is switched on. It doesn't start by itself while you're setting up, because cameras can't be changed or adjusted while recording. So when you're done, press **Start recording**, or restart the computer. If you want to change the cameras later, press **Stop recording** first; it then stays off until you start it, or until the next restart. Leave **Compact Recordings when they stop** on, too, unless you need every recorded frame.
+7. Leave **Start recording automatically** on to collect footage without anyone looking after the Board: recording then starts whenever the computer is switched on. It doesn't start by itself while you're setting up, because cameras can't be changed or adjusted while recording. So when you're done, press **Start recording**, or restart the computer. If you want to change the cameras later, press **Stop recording** first; it then stays off until you start it, or until the next restart. Leave **Compact Recordings** on, too, unless you need every recorded frame.
 8. Check each camera's **Calibration**: the green lines over its image should follow the board's wires and rings. With a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), the cameras calibrate themselves; press **Calibrate now** after moving a camera. Without one, or if the lines are off, use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off if you want to keep that.
 
 Settings take effect straight away, without a restart.
@@ -69,7 +59,7 @@ journalctl -u leagueling_darts_autoscore -f          # follow the log
 sudo systemctl restart leagueling_darts_autoscore    # restart it
 ```
 
-Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/leagueling_darts_autoscore`. While recording, Recordings take about 3.5 GB per hour of play at 1280×720, and a Recording stops by itself when less than 1 GB is free. If recording is automatic, it goes on once at least 3 GB is free. After 30 minutes, a new Recording takes over. When a Recording stops, leagueling darts autoscore compacts it: it removes most of the frames in which nothing on the board changed, which leaves a fraction of that, depending on how much was thrown (see [recording-format.md](recording-format.md#compacting); it can be switched off in the settings). Download Recordings from the web interface and delete them there once they're copied off.
+Settings, the admin password, Calibrations, Recordings and the keypoint model, if you put one there, are kept in `/var/lib/leagueling_darts_autoscore`. Frames in which nothing on the board changes are mostly left out, so a Board where nobody plays takes only a few MB per Recording; play takes about 4 MB per Throw at 1280×720, and people moving in view of the cameras add to that. With **Compact Recordings** switched off, every frame is kept, which takes about 3.5 GB per hour (see [recording-format.md](recording-format.md#compacting)). After 30 minutes, a new Recording takes over. A Recording stops by itself when less than 1 GB is free; if recording is automatic, it goes on once at least 3 GB is free. Download Recordings from the web interface and delete them there once they're copied off.
 
 **Forgotten admin password:** delete the password file and restart. The next person to open the web interface chooses a new one, so open it yourself right away.
 
@@ -85,12 +75,7 @@ Restarting stops a Recording in progress (what was recorded so far is kept, and 
 ```sh
 cd leagueling_darts_autoscore
 git pull
-sudo env UV_TOOL_DIR=/opt/leagueling_darts_autoscore/tools UV_TOOL_BIN_DIR=/opt/leagueling_darts_autoscore/bin \
-    UV_PYTHON_INSTALL_DIR=/opt/leagueling_darts_autoscore/python \
-    "$(command -v uv)" tool install --reinstall --managed-python --python 3.12 .
-sudo cp deploy/leagueling_darts_autoscore.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl restart leagueling_darts_autoscore
+deploy/install.sh
 ```
 
 The top of the web interface shows the date and time of the latest commit in the software that's running. After updating, it should be that of `git log -1`.

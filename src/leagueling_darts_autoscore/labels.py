@@ -521,10 +521,10 @@ class RecordingLabels:
         if enough points were placed. Raises CalibrationError if there's none."""
         key = slot, label
         if key not in self._fits:
-            self._fits[key] = Calibration.from_points(label.placed, self._image_size(slot, label.frame))
+            self._fits[key] = Calibration.from_points(label.placed, self.image_size(slot, label.frame))
         return self._fits[key]
 
-    def _image_size(self, slot: int, frame: int) -> tuple[int, int] | None:
+    def image_size(self, slot: int, frame: int) -> tuple[int, int] | None:
         """Width and height of camera ``slot``'s images, which are all the same
         size. Read from an image, as a camera may not give the resolution asked for."""
         if slot not in self._sizes:

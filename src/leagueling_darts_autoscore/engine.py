@@ -461,6 +461,7 @@ class Engine:
                 },
                 CAMERA_SLOTS,
                 first_frame=first_frame,
+                skip_unchanged=self._detector.config if settings.compact_recordings else None,
             )
         except (RecordingError, OSError) as e:
             raise EngineError(str(e)) from None
@@ -680,7 +681,7 @@ class Engine:
             r = recorder.status()
             recording = {
                 "name": r.name, "started": format_timestamp(r.started), "frames": r.frames,
-                "dropped": r.dropped, "bytes": r.bytes,
+                "dropped": r.dropped, "skipped": r.skipped, "bytes": r.bytes,
             }
         self.recordings_dir.mkdir(parents=True, exist_ok=True)
         fps = self._processing_fps

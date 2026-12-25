@@ -21,6 +21,7 @@ A camera that hasn't delivered a new frame is simply skipped.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -231,3 +232,15 @@ def difference(a: np.ndarray, b: np.ndarray, config: DetectorConfig) -> tuple[fl
         return 0.0, None
     x, y, w, h = cv2.boundingRect(points)
     return len(points) / mask.size, (x, y, w, h)
+
+
+def same(a: Sequence[np.ndarray | None], b: Sequence[np.ndarray | None], config: DetectorConfig) -> bool:
+    """Whether every camera's prepared image shows the same: less than ``min_change`` of the view differs."""
+    for x, y in zip(a, b, strict=True):
+        if (x is None) != (y is None):
+            return False
+        if x is None or y is None:
+            continue
+        if x.shape != y.shape or difference(x, y, config)[0] >= config.min_change:
+            return False
+    return True

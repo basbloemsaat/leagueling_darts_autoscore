@@ -176,11 +176,13 @@ def write_dataset(recordings: Sequence[Path], out: Path, is_val: Callable[[Recor
     for directory in recordings:
         recording = RecordingLabels(directory)
         summary = RecordingSummary(recording.name)
-        width, height = _resolution(recording)
         for a in annotations(recording):
             split = "val" if is_val(recording, a.frame) else "train"
             stem = f"{recording.name}_cam{a.slot + 1}_{a.frame:06d}"
-            lines = label_lines(a, width, height)
+            size = recording.image_size(a.slot, a.frame)
+            if size is None:
+                raise DatasetError(f"{recording.name}: frame {a.frame} of camera {a.slot + 1} can't be read")
+            lines = label_lines(a, *size)
             _link(frame_path(directory, a.slot, a.frame), out / "images" / split / f"{stem}.jpg")
             (out / "labels" / split / f"{stem}.txt").write_text("".join(line + "\n" for line in lines))
             summary.images[split] += 1
@@ -234,14 +236,6 @@ def data_yaml(out: Path) -> str:
         "flip_idx: [0]\n"
         f"names:\n{names}"
     )
-
-
-def _resolution(recording: RecordingLabels) -> tuple[int, int]:
-    text = str(recording.metadata.get("resolution", ""))
-    width, _, height = text.partition("x")
-    if not (width.isdigit() and height.isdigit()):
-        raise DatasetError(f"{recording.name}: recording.json doesn't say the resolution")
-    return int(width), int(height)
 
 
 def _link(source: Path, target: Path) -> None:

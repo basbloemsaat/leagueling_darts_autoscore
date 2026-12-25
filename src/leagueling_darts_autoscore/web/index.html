@@ -171,9 +171,9 @@
             <label class="check"><span><input type="checkbox" name="record"> Start recording automatically</span>
               <span class="muted small">Every time leagueling darts autoscore starts, such as when the computer is switched on.
                 If you stop it, it stays off until you start it or until the next time.</span></label>
-            <label class="check"><span><input type="checkbox" name="compact"> Compact Recordings when they stop</span>
-              <span class="muted small">Removes most of the frames in which nothing on the board changed, keeping
-                the ones around every change. Saves disk space and download time; what's removed is gone.</span></label>
+            <label class="check"><span><input type="checkbox" name="compact"> Compact Recordings</span>
+              <span class="muted small">Leaves out most of the frames in which nothing on the board changed, keeping
+                the ones around every change. Saves disk space, wear and download time; what's left out is gone.</span></label>
             <label class="check"><span><input type="checkbox" name="calibrate"> Calibrate the cameras automatically</span>
               <span class="muted small">When a camera starts, after every Takeout, and after the lighting changes or a
                 camera moves. Switch it off to keep a Calibration made by hand.</span></label>
@@ -707,7 +707,7 @@ function render() {
   $("#record-stop").hidden = !rec;
   $("#recording").textContent = rec
     ? `Recording ${duration((Date.now() - new Date(rec.started)) / 1000)}, ${rec.frames} frames, ${bytes(rec.bytes)}` +
-      (rec.dropped ? `, ${rec.dropped} dropped` : "")
+      (rec.skipped ? `, ${rec.skipped} unchanged frames left out` : "") + (rec.dropped ? `, ${rec.dropped} dropped` : "")
     : "";
   // Another Recording takes over when one gets too long.
   const listed = JSON.stringify([rec && rec.name, status.saving, status.compacting]);
@@ -793,7 +793,7 @@ async function loadRecordings() {
     else if (!r.complete) notes.push("interrupted");
     if (r.stop_reason && !["stopped", "leagueling darts autoscore stopped", "maximum length"].includes(r.stop_reason)) notes.push(r.stop_reason);
     if (r.compacting) notes.push("compacting…");
-    else if (r.compacted) notes.push(`compacted, ${r.compacted.removed} frames removed`);
+    else if (r.compacted) notes.push(`compacted, ${r.compacted.removed + (r.skipped || 0)} frames left out`);
     return el("tr", {},
       el("td", {}, r.name, el("br"), el("span", { class: "muted small" },
         dateTime(r.started) + notes.map(n => ` (${n})`).join(""))),
