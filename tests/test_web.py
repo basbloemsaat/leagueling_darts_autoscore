@@ -383,7 +383,8 @@ def test_a_recording_cant_be_deleted_or_compacted_during_a_download(client, engi
     assert status == 200
     with tarfile.open(fileobj=io.BytesIO(body)) as tar:
         files = set(tar.getnames())
-    assert files == {f"board3-test/{p.relative_to(directory)}" for p in directory.rglob("*") if p.is_file()}
+    assert files == {f"board3-test/{p.relative_to(directory)}" for p in directory.rglob("*")
+                     if p.is_file() and p.name != "downloaded"}
     wait_for(lambda: client.request("DELETE", "/api/recordings/board3-test")[0] == 204)
 
 
@@ -399,4 +400,28 @@ def test_a_download_that_fails_halfway_is_seen_to_be_incomplete(client, engine, 
     with pytest.raises(http.client.IncompleteRead) as e:
         client.request("GET", "/api/recordings/board3-test.tar")
     assert e.value.partial == b"x" * 1000  # and no error message in the middle of the file
+    wait_for(lambda: client.json("GET", "/api/status")[1]["downloading"] == [])
+    assert client.json("GET", "/api/recordings")[1][0]["downloaded"] is None
     wait_for(lambda: client.request("DELETE", "/api/recordings/board3-test")[0] == 204)
+
+
+def test_a_downloaded_recording_is_marked(client, engine):
+    client.admin()
+    write_recording(engine.recordings_dir / "board3-test")
+    write_recording(engine.recordings_dir / "board3-other")
+
+    def downloaded():
+        return {r["name"]: r["downloaded"] for r in client.json("GET", "/api/recordings")[1]}
+
+    assert downloaded() == {"board3-test": None, "board3-other": None}
+    revision = client.json("GET", "/api/status")[1]["recordings_revision"]
+    first = client.request("GET", "/api/recordings/board3-test.tar")[2]
+    wait_for(lambda: client.json("GET", "/api/status")[1]["recordings_revision"] > revision)
+    assert downloaded()["board3-test"] and downloaded()["board3-other"] is None
+    assert client.json("GET", "/api/status")[1]["downloading"] == []
+    assert client.request("GET", "/api/recordings/board3-test.tar")[2] == first  # the mark isn't in it
+
+    wait_for(lambda: not engine.downloads())
+    engine.compact_recording("board3-test")
+    wait_for(lambda: not engine.compacting())
+    assert downloaded()["board3-test"]

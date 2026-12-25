@@ -57,6 +57,8 @@ INTERRUPTED = "interrupted"
 METADATA = "recording.json"
 FRAMES = "frames.jsonl"
 CHANGES = "changes.jsonl"
+DOWNLOADED = "downloaded"
+"""Says when the Recording was last downloaded. It's only on the Board, not in the download."""
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 
@@ -336,6 +338,8 @@ class RecordingInfo:
     name: str
     metadata: dict[str, Any]
     bytes: int
+    downloaded: str | None = None
+    """When it was last downloaded completely."""
 
     @property
     def complete(self) -> bool:
@@ -354,6 +358,7 @@ class RecordingInfo:
             "stop_reason": m.get("stop_reason"),
             "compacted": m.get("compacted"),
             "skipped": m.get("skipped"),
+            "downloaded": self.downloaded,
         }
 
 
@@ -369,7 +374,15 @@ def read_info(directory: Path) -> RecordingInfo:
     size = metadata.get("bytes") if metadata.get("stopped") else None
     if not isinstance(size, int):
         size = sum(f.stat().st_size for f in directory.rglob("*") if f.is_file())
-    return RecordingInfo(directory.name, metadata, size)
+    try:
+        downloaded = (directory / DOWNLOADED).read_text().strip() or None
+    except (OSError, ValueError):
+        downloaded = None
+    return RecordingInfo(directory.name, metadata, size, downloaded)
+
+
+def mark_downloaded(directory: Path) -> None:
+    (directory / DOWNLOADED).write_text(format_timestamp(datetime.now(UTC)) + "\n")
 
 
 def list_recordings(root: Path) -> list[RecordingInfo]:
@@ -529,7 +542,7 @@ class RecordingTar:
         size = 2 * tarfile.BLOCKSIZE  # a tar ends with two empty blocks
         with tarfile.open(fileobj=io.BytesIO(), mode="w", format=tarfile.PAX_FORMAT, dereference=True) as tar:
             for path in sorted(directory.rglob("*")):
-                if not path.is_file() or path.suffix == ".tmp":
+                if not path.is_file() or path.suffix == ".tmp" or path == directory / DOWNLOADED:
                     continue
                 info = tar.gettarinfo(path, arcname=f"{directory.name}/{path.relative_to(directory)}")
                 self._files.append((path, info))

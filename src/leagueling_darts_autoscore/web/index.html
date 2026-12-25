@@ -35,6 +35,7 @@
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 600; font-size: .85rem; color: var(--muted); }
+  td.num, td.length, .pill { white-space: nowrap; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
   form { display: grid; gap: .6rem; }
   label { display: grid; gap: .2rem; font-size: .9rem; }
@@ -50,6 +51,13 @@
   .two { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
   .error { color: var(--bad); min-height: 1.2em; }
   label.check input { width: auto; margin: 0 .3rem 0 0; vertical-align: middle; }
+  #selecting { margin-bottom: .5rem; }
+  #selecting .spacer { flex: 1; }
+  #selecting label { display: flex; align-items: center; gap: .3rem; }
+  #selecting label input { width: 4.5rem; }
+  th.select, td.select { width: 1.5rem; }
+  @media (max-width: 600px) { .recordings th, .recordings td { padding: .35rem .25rem; } .recordings .length { display: none; } }
+  th.select input, td.select input { width: auto; margin: 0; }
   #admin form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   #admin input { width: 12rem; }
   details summary { cursor: pointer; }
@@ -148,8 +156,17 @@
         </div>
       </fieldset>
       <p class="error" id="recording-error"></p>
-      <table>
-        <thead><tr><th>Recording</th><th>Length</th><th class="num">Size</th><th></th></tr></thead>
+      <fieldset class="admin-only">
+        <div class="row small" id="selecting">
+          <button class="secondary" id="select-small">Select smaller than</button>
+          <label><input type="number" id="small-size" value="5" min="0" step="any" aria-label="Size in MB"> MB</label>
+          <button class="secondary" id="select-downloaded">Select downloaded</button>
+          <span class="spacer"></span>
+          <button class="danger" id="delete-selected">Delete selected</button>
+        </div>
+      </fieldset>
+      <table class="recordings">
+        <thead><tr><th class="select"><input type="checkbox" id="select-all" aria-label="Select all Recordings"></th><th>Recording</th><th class="length">Length</th><th class="num">Size</th><th></th></tr></thead>
         <tbody id="recordings"></tbody>
       </table>
       <p class="muted small" id="disk"></p>
@@ -710,7 +727,8 @@ function render() {
       (rec.skipped ? `, ${rec.skipped} unchanged frames left out` : "") + (rec.dropped ? `, ${rec.dropped} dropped` : "")
     : "";
   // Another Recording takes over when one gets too long.
-  const listed = JSON.stringify([rec && rec.name, status.saving, status.compacting]);
+  const listed = JSON.stringify([rec && rec.name, status.saving, status.compacting, status.downloading,
+    status.recordings_revision]);
   if (listed !== lastListed) loadRecordings();
   lastListed = listed;
   $("#disk").textContent = `${bytes(status.disk_free)} free on disk.`;
@@ -774,15 +792,22 @@ async function refresh() {
 
 // Recordings
 
+let recordings = [];         // those that can be selected
+const selected = new Set();  // names
+let deleting = null;         // while deleting the selected ones: how far that is
+
 async function loadRecordings() {
   const list = await api("GET", "/api/recordings");
   const loggedIn = status && status.admin.logged_in;
   const active = status && status.recording && status.recording.name;
+  recordings = list.filter(r => loggedIn && r.name !== active && !r.saving && !r.compacting && !r.downloading);
+  const free = new Set(recordings.map(r => r.name));
+  for (const name of selected) if (!free.has(name)) selected.delete(name);
   $("#recordings").replaceChildren(...(list.length ? list.map(r => {
     const seconds = r.stopped ? (new Date(r.stopped) - new Date(r.started)) / 1000 : null;
     const actions = el("div", { class: "row" });
     const path = `/api/recordings/${encodeURIComponent(r.name)}`;
-    if (r.name !== active && !r.saving && !r.compacting && loggedIn) {
+    if (free.has(r.name)) {
       if (r.stopped) actions.append(el("a", { href: `${path}.tar`, download: "" }, "Download"));
       if (!r.compacted) actions.append(el("button", { class: "secondary", onclick: () => recordingAction("POST", `${path}/compact`) }, "Compact"));
       actions.append(el("button", { class: "danger", onclick: () => deleteRecording(r.name) }, "Delete"));
@@ -792,15 +817,57 @@ async function loadRecordings() {
     else if (r.saving) notes.push("saving…");
     else if (!r.complete) notes.push("interrupted");
     if (r.stop_reason && !["stopped", "leagueling darts autoscore stopped", "maximum length"].includes(r.stop_reason)) notes.push(r.stop_reason);
+    if (r.downloading) notes.push("downloading…");
     if (r.compacting) notes.push("compacting…");
     else if (r.compacted) notes.push(`compacted, ${r.compacted.removed + (r.skipped || 0)} frames left out`);
+    const box = free.has(r.name) ? [el("input", { type: "checkbox", value: r.name, "aria-label": `Select ${r.name}`,
+      onchange: (e) => { if (e.target.checked) selected.add(r.name); else selected.delete(r.name); renderSelection(); } })] : [];
+    const downloaded = r.downloaded
+      ? [" ", el("span", { class: "pill ok", title: dateTime(r.downloaded) }, "✓ downloaded")] : [];
     return el("tr", {},
-      el("td", {}, r.name, el("br"), el("span", { class: "muted small" },
+      el("td", { class: "select" }, ...box),
+      el("td", {}, r.name, ...downloaded, el("br"), el("span", { class: "muted small" },
         dateTime(r.started) + notes.map(n => ` (${n})`).join(""))),
-      el("td", {}, seconds == null ? (r.complete ? "" : "–") : duration(seconds)),
+      el("td", { class: "length" }, seconds == null ? (r.complete ? "" : "–") : duration(seconds)),
       el("td", { class: "num" }, bytes(r.bytes)),
       el("td", {}, actions));
-  }) : [el("tr", {}, el("td", { colspan: 4, class: "muted" }, "No Recordings yet."))]));
+  }) : [el("tr", {}, el("td", { colspan: 5, class: "muted" }, "No Recordings yet."))]));
+  renderSelection();
+}
+
+function renderSelection() {
+  for (const box of document.querySelectorAll("#recordings input")) box.checked = selected.has(box.value);
+  const all = $("#select-all");
+  all.disabled = !recordings.length;
+  all.checked = recordings.length > 0 && selected.size === recordings.length;
+  all.indeterminate = selected.size > 0 && !all.checked;
+  const size = recordings.reduce((sum, r) => sum + (selected.has(r.name) ? r.bytes : 0), 0);
+  $("#delete-selected").textContent = deleting || (selected.size ? `Delete ${selected.size} selected (${bytes(size)})` : "Delete selected");
+  $("#delete-selected").disabled = !!deleting || !selected.size;
+}
+
+// Selects the Recordings for which ``wanted`` says so, and no others.
+function select(wanted) {
+  selected.clear();
+  for (const r of recordings) if (wanted(r)) selected.add(r.name);
+  renderSelection();
+}
+
+async function deleteSelected() {
+  const chosen = recordings.filter(r => selected.has(r.name));
+  const missing = chosen.filter(r => !r.downloaded).length;
+  if (!chosen.length || !confirm(`Delete ${chosen.length} Recording${chosen.length === 1 ? "" : "s"}? This can't be undone.` +
+      (missing ? `\n\nNot downloaded yet: ${missing}.` : ""))) return;
+  const failed = [];
+  for (const [i, r] of chosen.entries()) {
+    deleting = `Deleting ${i + 1} of ${chosen.length}…`;
+    renderSelection();
+    try { await api("DELETE", `/api/recordings/${encodeURIComponent(r.name)}`); selected.delete(r.name); }
+    catch (e) { failed.push(`${r.name}: ${e.message}`); }
+  }
+  deleting = null;
+  $("#recording-error").textContent = failed.length ? `Not deleted: ${failed.join("; ")}` : "";
+  await refresh();
 }
 
 async function recordingAction(method, path) {
@@ -813,6 +880,13 @@ function deleteRecording(name) {
   if (confirm(`Delete Recording ${name}? This can't be undone.`)) recordingAction("DELETE", `/api/recordings/${encodeURIComponent(name)}`);
 }
 
+$("#select-all").addEventListener("change", (e) => select(() => e.target.checked));
+$("#select-small").addEventListener("click", () => {
+  const limit = $("#small-size").valueAsNumber * 1e6;  // NaN, so none, if it's empty
+  select(r => r.bytes < limit);
+});
+$("#select-downloaded").addEventListener("click", () => select(r => r.downloaded));
+$("#delete-selected").addEventListener("click", deleteSelected);
 $("#record-start").addEventListener("click", () => recordingAction("POST", "/api/recordings"));
 $("#record-stop").addEventListener("click", () => recordingAction("POST", "/api/recordings/stop"));
 

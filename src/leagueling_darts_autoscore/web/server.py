@@ -180,7 +180,9 @@ class Handler(BaseHandler):
     def route_get_recordings(self) -> None:
         saving = set(self.server.engine.saving())
         compacting = set(self.server.engine.compacting())
-        self._send_json([{**r.to_json(), "saving": r.name in saving, "compacting": r.name in compacting}
+        downloading = set(self.server.engine.downloads())
+        self._send_json([{**r.to_json(), "saving": r.name in saving, "compacting": r.name in compacting,
+                          "downloading": r.name in downloading}
                          for r in self.server.engine.recordings()])
 
     def route_start_recording(self) -> None:

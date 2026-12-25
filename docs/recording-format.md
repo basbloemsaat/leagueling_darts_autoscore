@@ -26,6 +26,8 @@ board3-20261220-213000/
   labels.json         added by the labeling tool (see labeling.md)
 ```
 
+On the Board, there's also a file `downloaded` with the time of the last complete download, if there was one. It isn't in the download itself.
+
 Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers are shared between cameras: `cam1/000017.jpg` and `cam2/000017.jpg` were taken at the same moment. A frame keeps its number for good: Labels refer to frames by number, so a compacted Recording has gaps in its numbering rather than renumbered frames.
 
 ### recording.json

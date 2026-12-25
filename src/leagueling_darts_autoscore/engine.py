@@ -53,6 +53,7 @@ from leagueling_darts_autoscore.recording import (
     finish_interrupted,
     left_behind,
     list_recordings,
+    mark_downloaded,
     mark_to_compact,
 )
 from leagueling_darts_autoscore.settings import (
@@ -186,6 +187,8 @@ class Engine:
         compact one, so those never get in each other's way."""
         self._downloads: Counter[str] = Counter()
         """How many downloads of each Recording are under way."""
+        self._recordings_revision = 0
+        """Goes up when a Recording is deleted or was downloaded, so the web interface knows to look again."""
         if model_loader is None:
             found = find_model(data_dir, model_path)
             if found is not None:
@@ -630,17 +633,27 @@ class Engine:
 
     @contextmanager
     def downloading(self, name: str) -> Iterator[Path]:
-        """Gives the Recording's directory, and keeps it from being deleted or compacted meanwhile."""
+        """Gives the Recording's directory, and keeps it from being deleted or
+        compacted meanwhile. Unless that raises an exception, it's then marked as downloaded."""
         with self._files_lock:
             path = self.recording_path(name)
             self._downloads[name] += 1
         try:
             yield path
+            try:
+                mark_downloaded(path)
+            except OSError as e:
+                log.warning("can't note that %s was downloaded: %s", name, e)
         finally:
             with self._files_lock:
+                self._recordings_revision += 1
                 self._downloads[name] -= 1
                 if not self._downloads[name]:
                     del self._downloads[name]
+
+    def downloads(self) -> list[str]:
+        """Recordings that are being downloaded."""
+        return list(self._downloads)
 
     def delete_recording(self, name: str) -> None:
         with self._files_lock:
@@ -653,6 +666,7 @@ class Engine:
                 delete(self.recordings_dir, name)
             except RecordingError as e:
                 raise NotFound(str(e)) from None
+            self._recordings_revision += 1
         log.info("deleted Recording %s", name)
 
     # Status
@@ -701,5 +715,7 @@ class Engine:
             "recording": recording,
             "saving": self.saving(),
             "compacting": self.compacting(),
+            "downloading": self.downloads(),
+            "recordings_revision": self._recordings_revision,
             "disk_free": shutil.disk_usage(self.recordings_dir).free,
         }
