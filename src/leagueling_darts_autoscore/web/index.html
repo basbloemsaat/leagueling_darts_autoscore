@@ -161,10 +161,12 @@
           <button class="secondary" id="select-small">Select smaller than</button>
           <label><input type="number" id="small-size" value="5" min="0" step="any" aria-label="Size in MB"> MB</label>
           <button class="secondary" id="select-downloaded">Select downloaded</button>
+          <button class="secondary" id="select-none">Deselect all</button>
           <span class="spacer"></span>
           <button class="danger" id="delete-selected">Delete selected</button>
         </div>
       </fieldset>
+      <p class="small" id="select-locked" hidden>Log in as admin at the top of this page to select, download or delete Recordings.</p>
       <table class="recordings">
         <thead><tr><th class="select"><input type="checkbox" id="select-all" aria-label="Select all Recordings"></th><th>Recording</th><th class="length">Length</th><th class="num">Size</th><th></th></tr></thead>
         <tbody id="recordings"></tbody>
@@ -728,7 +730,7 @@ function render() {
     : "";
   // Another Recording takes over when one gets too long.
   const listed = JSON.stringify([rec && rec.name, status.saving, status.compacting, status.downloading,
-    status.recordings_revision]);
+    status.recordings_revision, status.admin.logged_in]);
   if (listed !== lastListed) loadRecordings();
   lastListed = listed;
   $("#disk").textContent = `${bytes(status.disk_free)} free on disk.`;
@@ -756,6 +758,7 @@ function renderAdmin() {
   const state = `${password_set}/${logged_in}`;
   for (const fieldset of document.querySelectorAll(".admin-only")) fieldset.disabled = !logged_in;
   $("#settings-locked").hidden = logged_in;
+  $("#select-locked").hidden = logged_in;
   if (state === adminState) return;
   adminState = state;
   const box = $("#admin");
@@ -844,6 +847,7 @@ function renderSelection() {
   const size = recordings.reduce((sum, r) => sum + (selected.has(r.name) ? r.bytes : 0), 0);
   $("#delete-selected").textContent = deleting || (selected.size ? `Delete ${selected.size} selected (${bytes(size)})` : "Delete selected");
   $("#delete-selected").disabled = !!deleting || !selected.size;
+  $("#select-none").disabled = !!deleting || !selected.size;
 }
 
 // Selects the Recordings for which ``wanted`` says so, and no others.
@@ -886,6 +890,7 @@ $("#select-small").addEventListener("click", () => {
   select(r => r.bytes < limit);
 });
 $("#select-downloaded").addEventListener("click", () => select(r => r.downloaded));
+$("#select-none").addEventListener("click", () => select(() => false));
 $("#delete-selected").addEventListener("click", deleteSelected);
 $("#record-start").addEventListener("click", () => recordingAction("POST", "/api/recordings"));
 $("#record-stop").addEventListener("click", () => recordingAction("POST", "/api/recordings/stop"));
