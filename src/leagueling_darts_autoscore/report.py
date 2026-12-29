@@ -22,15 +22,16 @@ from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.board_id import short_board_id
 from leagueling_darts_autoscore.score import Score
 from leagueling_darts_autoscore.throw import Throw
 
 log = logging.getLogger(__name__)
 
-BOARD_NUMBER_PLACEHOLDER = "{boardnumber}"
-"""Placeholder in ``ReporterConfig.url`` that is replaced by the Board number."""
+BOARD_ID_PLACEHOLDER = "{boardid}"
+"""Placeholder in ``ReporterConfig.url`` that is replaced by the Board ID."""
 
-DEFAULT_URL = "http://localhost:12345/score/{boardnumber}"
+DEFAULT_URL = "http://localhost:12345/score/{boardid}"
 """Default Scorekeeper URL: the test Scorekeeper on the same machine."""
 
 USER_AGENT = f"leagueling_darts_autoscore/{__version__}"
@@ -58,9 +59,9 @@ class _Target(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class ReporterConfig:
-    board_number: int
+    board_id: str
     url: str = DEFAULT_URL
-    """Where to POST Throws. ``{boardnumber}`` is replaced by the Board number."""
+    """Where to POST Throws. ``{boardid}`` is replaced by the Board ID."""
     retry_window: float = 5.0
     """Seconds after being reported that a Throw may still be delivered. After
     that it's stale (likely to be credited to the wrong player) and is dropped."""
@@ -69,11 +70,11 @@ class ReporterConfig:
     what is left of the retry window."""
 
     def resolved_url(self) -> str:
-        """The URL with the Board number filled in, if it's a valid ``http://`` URL."""
+        """The URL with the Board ID filled in, if it's a valid ``http://`` URL."""
         return self._target().url
 
     def _target(self) -> _Target:
-        raw = self.url.replace(BOARD_NUMBER_PLACEHOLDER, str(self.board_number))
+        raw = self.url.replace(BOARD_ID_PLACEHOLDER, self.board_id)
         parts = urlsplit(raw)
         try:
             host, port = parts.hostname, parts.port
@@ -125,7 +126,7 @@ class Reporter:
 
     def __init__(self, config: ReporterConfig) -> None:
         self._target = config._target()
-        self._board_number = config.board_number
+        self._board_id = config.board_id
         self._retry_window = config.retry_window
         self._request_timeout = config.request_timeout
         self._queue: queue.SimpleQueue[_Queued | object] = queue.SimpleQueue()
@@ -137,7 +138,7 @@ class Reporter:
         self._dropped = 0
         self._stopped = False
         self._thread = threading.Thread(
-            target=self._run, name=f"reporter-board-{config.board_number}", daemon=True
+            target=self._run, name=f"reporter-board-{short_board_id(config.board_id)}", daemon=True
         )
         self._thread.start()
 
@@ -150,7 +151,7 @@ class Reporter:
         with self._lock:
             if self._stopped:
                 raise RuntimeError("Reporter has been shut down")
-            throw = Throw(self._board_number, self._last_sequence + 1, landed_at, score)
+            throw = Throw(self._board_id, self._last_sequence + 1, landed_at, score)
             self._last_sequence = throw.sequence
             if self._thread.is_alive():
                 self._queue.put(_Queued(throw, time.monotonic() + self._retry_window))

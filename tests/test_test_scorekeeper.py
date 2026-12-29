@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.error import HTTPError
 
 import pytest
+from conftest import BOARD
 
 from leagueling_darts_autoscore import Bed, Reporter, ReporterConfig, ReportStats, Score, Throw
 from leagueling_darts_autoscore.test_scorekeeper import (
@@ -20,10 +21,11 @@ from leagueling_darts_autoscore.test_scorekeeper import (
     make_server,
 )
 
+OTHER = "91c0d7aa-2f4e-4b16-8d3b-07e5a6f1c942"
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
-def throw(sequence, second, board=1):
+def throw(sequence, second, board=BOARD):
     return Throw(board, sequence, EPOCH + timedelta(seconds=second), Score(20, Bed.TREBLE))
 
 
@@ -69,44 +71,46 @@ def get(url):
 def test_receives_throws_from_the_reporter(scorekeeper):
     sk, out, url = scorekeeper
     landed = datetime.now(UTC)
-    with Reporter(ReporterConfig(3, url=url + "/score/{boardnumber}")) as reporter:
+    with Reporter(ReporterConfig(BOARD, url=url + "/score/{boardid}")) as reporter:
         sent = [reporter.report(Score(20, Bed.TREBLE), landed),
                 reporter.report(Score(25, Bed.BULL), landed)]
     assert reporter.stats() == ReportStats(2, 2, 0)
 
-    assert get(url + "/score/3") == [t.to_json() for t in sent]
-    assert get(url + "/score/4") == []
+    assert get(url + f"/score/{BOARD}") == [t.to_json() for t in sent]
+    assert get(url + f"/score/{OTHER}") == []
     lines = out.getvalue().splitlines()
-    assert lines[0].startswith("board 3   #1    T20    60  treble        landed ")
-    assert lines[1].startswith("board 3   #2    BULL   50  bull          landed ")
+    assert lines[0].startswith("board 3f2a9c1e #1    T20    60  treble        landed ")
+    assert lines[1].startswith("board 3f2a9c1e #2    BULL   50  bull          landed ")
 
 
 def test_flags_gaps_duplicates_and_restarts(scorekeeper):
     sk, out, url = scorekeeper
     for t in [throw(1, 0), throw(2, 1), throw(2, 1), throw(5, 2), throw(1, 60)]:
-        assert post(url + "/score/1", t.to_json()) == 204
+        assert post(url + f"/score/{BOARD}", t.to_json()) == 204
     text = out.getvalue()
     assert "(duplicate of a Throw already received; ignored)" in text
     assert "!! missing #3-#4" in text
     assert "!! sequence restarted at #1" in text
-    assert [t["sequence"] for t in get(url + "/score/1")] == [1, 2, 5, 1]
+    assert [t["sequence"] for t in get(url + f"/score/{BOARD}")] == [1, 2, 5, 1]
 
 
 def test_rejects_invalid_requests(scorekeeper):
     sk, out, url = scorekeeper
     good = throw(1, 0).to_json()
-    assert post(url + "/score/1", b"{", "application/json") == 400
-    assert post(url + "/score/1", json.dumps(good).encode(), "text/plain") == 415
-    assert post(url + "/score/1", {**good, "points": 20}) == 422
-    assert post(url + "/score/2", good) == 400
-    assert post(url + "/scores/1", good) == 404
-    assert sk.throws(1) == []
-    assert "board_number 1 in body doesn't match 2 in URL" in out.getvalue()
+    assert post(url + f"/score/{BOARD}", b"{", "application/json") == 400
+    assert post(url + f"/score/{BOARD}", json.dumps(good).encode(), "text/plain") == 415
+    assert post(url + f"/score/{BOARD}", {**good, "points": 20}) == 422
+    assert post(url + f"/score/{OTHER}", good) == 400
+    assert post(url + f"/scores/{BOARD}", good) == 404
+    assert post(url + "/score/1", good) == 404
+    assert post(url + f"/score/{BOARD.upper()}", {**good, "points": 20}) == 422  # any way of writing it will do
+    assert sk.throws(BOARD) == []
+    assert f"board_id {BOARD} in body doesn't match {OTHER} in URL" in out.getvalue()
 
 
 def test_simulated_failures(scorekeeper):
     sk, out, url = scorekeeper
     sk.fail_every = 2
-    statuses = [post(url + "/score/1", throw(n, n).to_json()) for n in (1, 2, 2)]
+    statuses = [post(url + f"/score/{BOARD}", throw(n, n).to_json()) for n in (1, 2, 2)]
     assert statuses == [204, 503, 204]
-    assert len(sk.throws(1)) == 2
+    assert len(sk.throws(BOARD)) == 2

@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 
 import pytest
-from conftest import Mock
+from conftest import BOARD, Mock
 
 from leagueling_darts_autoscore import (
     BULL,
@@ -24,7 +24,7 @@ T20 = Score(20, Bed.TREBLE)
 
 def config(base_url, **kwargs):
     defaults = {"retry_window": 0.5, "request_timeout": 0.2}
-    return ReporterConfig(4, url=base_url + "/score/{boardnumber}", **{**defaults, **kwargs})
+    return ReporterConfig(BOARD, url=base_url + "/score/{boardid}", **{**defaults, **kwargs})
 
 
 def now():
@@ -34,14 +34,14 @@ def now():
 # Configuration
 
 
-def test_fills_in_board_number():
-    assert ReporterConfig(7).resolved_url() == "http://localhost:12345/score/7"
-    config = ReporterConfig(7, url="http://league.local/api/boards/{boardnumber}/throws?v=1")
-    assert config.resolved_url() == "http://league.local/api/boards/7/throws?v=1"
+def test_fills_in_the_board_id():
+    assert ReporterConfig(BOARD).resolved_url() == f"http://localhost:12345/score/{BOARD}"
+    config = ReporterConfig(BOARD, url="http://league.local/api/boards/{boardid}/throws?v=1")
+    assert config.resolved_url() == f"http://league.local/api/boards/{BOARD}/throws?v=1"
 
 
 def test_url_without_placeholder_is_used_as_is():
-    assert ReporterConfig(7, url="http://10.0.0.5/throws").resolved_url() == "http://10.0.0.5/throws"
+    assert ReporterConfig(BOARD, url="http://10.0.0.5/throws").resolved_url() == "http://10.0.0.5/throws"
 
 
 @pytest.mark.parametrize(
@@ -60,7 +60,7 @@ def test_connects_to_the_host_and_port_in_the_url(url, host, port, monkeypatch):
         raise ConnectionRefusedError
 
     monkeypatch.setattr(socket, "create_connection", connect)
-    with Reporter(ReporterConfig(7, url=url, retry_window=0.05)) as reporter:
+    with Reporter(ReporterConfig(BOARD, url=url, retry_window=0.05)) as reporter:
         reporter.report(T20, now())
     assert connected[0] == (host, port)
 
@@ -70,17 +70,17 @@ def test_connects_to_the_host_and_port_in_the_url(url, host, port, monkeypatch):
     [
         "not a url",
         "localhost:12345/score",
-        "http:///score/{boardnumber}",
+        "http:///score/{boardid}",
         "http://localhost:port/score",
-        "https://league.example/score/{boardnumber}",
+        "https://league.example/score/{boardid}",
         "ftp://league.example/score",
     ],
 )
 def test_rejects_bad_urls(url):
     with pytest.raises(ConfigError):
-        ReporterConfig(7, url=url).resolved_url()
+        ReporterConfig(BOARD, url=url).resolved_url()
     with pytest.raises(ConfigError):
-        Reporter(ReporterConfig(7, url=url))
+        Reporter(ReporterConfig(BOARD, url=url))
 
 
 def test_retryable_statuses():
@@ -105,7 +105,7 @@ def test_delivers_throws_in_order_with_sequence_numbers(serve):
     assert mock.accepted() == [1, 2, 3]
     received, _, headers = mock.requests[0]
     assert received == first
-    assert received.board_number == 4
+    assert received.board_id == BOARD
     assert received.timestamp == first.timestamp
     assert headers["Content-Type"] == "application/json"
     assert headers["User-Agent"] == f"leagueling_darts_autoscore/{__version__}"

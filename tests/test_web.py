@@ -12,7 +12,7 @@ from urllib.error import HTTPError
 import cv2
 import numpy as np
 import pytest
-from conftest import wait_for, write_recording
+from conftest import BOARD, wait_for, write_recording
 from drawn_board import camera, draw
 
 from leagueling_darts_autoscore.web import auth, base
@@ -70,7 +70,7 @@ def test_page(client):
 def test_status_is_public(client):
     status, data = client.json("GET", "/api/status")
     assert status == 200
-    assert data["board_number"] == 5
+    assert data["board_id"] == BOARD
     assert data["admin"] == {"password_set": False, "logged_in": False}
     assert len(data["cameras"]) == 3
 
@@ -78,10 +78,10 @@ def test_status_is_public(client):
 def test_settings_are_public_but_changing_them_is_not(client):
     status, data = client.json("GET", "/api/settings")
     assert status == 200
-    assert data["board_number"] == 5
+    assert "board_id" not in data  # only the installer changes it
     assert data["cameras"]["devices"] == ["cam-a", "cam-b", ""]
     assert "1280x720" in data["choices"]["resolutions"]
-    assert client.json("PUT", "/api/settings", {"board_number": 8})[0] == 401
+    assert client.json("PUT", "/api/settings", {"recordings": {"compact": False}})[0] == 401
 
 
 def test_admin_flow(client, tmp_path):
@@ -113,24 +113,25 @@ def test_session_cookie_is_strict(client):
 
 def test_change_settings(client, engine):
     client.admin()
-    status, data = client.json("PUT", "/api/settings", {"board_number": 8, "scorekeeper": {"url": "http://10.1.1.1/s"}})
+    status, data = client.json("PUT", "/api/settings", {"recordings": {"compact": False}, "scorekeeper": {"url": "http://10.1.1.1/s"}})
     assert status == 200
-    assert data["board_number"] == 8
+    assert data["recordings"]["compact"] is False
     assert data["cameras"]["devices"] == ["cam-a", "cam-b", ""]  # left as they were
-    assert engine.settings.board_number == 8
+    assert engine.settings.compact_recordings is False
     assert engine.settings.scorekeeper_url == "http://10.1.1.1/s"
 
     status, data = client.json("PUT", "/api/settings", {"scorekeeper": {"url": "https://x"}})
     assert status == 400
     assert "only http://" in data["error"]
-    assert client.json("PUT", "/api/settings", {"board_number": 8}, headers={"Content-Type": "text/plain"})[0] == 415
+    assert client.json("PUT", "/api/settings", {"recordings": {"compact": True}},
+                       headers={"Content-Type": "text/plain"})[0] == 415
 
 
 def test_other_sites_cannot_make_changes(client):
     client.admin()
-    status, data = client.json("PUT", "/api/settings", {"board_number": 9}, headers={"Origin": "http://evil.example"})
+    status, data = client.json("PUT", "/api/settings", {"recordings": {"compact": False}}, headers={"Origin": "http://evil.example"})
     assert status == 403
-    status, _ = client.json("PUT", "/api/settings", {"board_number": 9}, headers={"Origin": client.base})
+    status, _ = client.json("PUT", "/api/settings", {"recordings": {"compact": False}}, headers={"Origin": client.base})
     assert status == 200
 
 
@@ -293,7 +294,7 @@ def test_adjusting_a_camera(client, engine):
     status, controls = client.json("PUT", path, {"exposure": 150})
     assert status == 200 and (controls[0]["value"], controls[0]["automatic"]) == (150, False)
     # Saving the settings form, which knows nothing of adjustments, leaves them alone.
-    assert client.json("PUT", "/api/settings", {"board_number": 8})[0] == 200
+    assert client.json("PUT", "/api/settings", {"recordings": {"compact": False}})[0] == 200
     assert engine.settings.adjustments == {"cam-a": {"exposure": 150}}
     assert client.json("PUT", path, {"exposure": 9999})[0] == 400
     assert client.json("PUT", path, {"zoom": 1})[0] == 400

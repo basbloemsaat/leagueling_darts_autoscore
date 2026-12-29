@@ -594,7 +594,7 @@ class RecordingLabels:
         m = self.metadata
         return {
             "name": self.name,
-            "board_number": m.get("board_number"),
+            "board_id": m.get("board_id"),
             "started": m.get("started"),
             "resolution": m.get("resolution"),
             "slots": self.slots,

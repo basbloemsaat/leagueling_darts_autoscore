@@ -2,7 +2,7 @@
 against the test Scorekeeper (or a real one):
 
     uv run test-scorekeeper
-    uv run python examples/fake_throws.py --board 3 --count 9
+    uv run python examples/fake_throws.py --count 9
 """
 
 import argparse
@@ -12,6 +12,7 @@ import time
 from datetime import UTC, datetime
 
 from leagueling_darts_autoscore import BULL, Bed, Reporter, ReporterConfig, Score
+from leagueling_darts_autoscore.board_id import parse_board_id
 from leagueling_darts_autoscore.report import DEFAULT_URL
 
 # Rough mix of where darts land.
@@ -33,10 +34,11 @@ def random_score(rng: random.Random) -> Score:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--board", type=int, default=1)
+    parser.add_argument("--board", type=parse_board_id, default="3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35", metavar="GUID",
+                        help="Board ID (default: %(default)s, a made-up one)")
     parser.add_argument(
         "--url", default=DEFAULT_URL,
-        help="Scorekeeper URL; {boardnumber} is replaced by the Board number",
+        help="Scorekeeper URL; {boardid} is replaced by the Board ID",
     )
     parser.add_argument("--count", type=int, default=9)
     parser.add_argument("--interval-ms", type=int, default=1000, metavar="MS",

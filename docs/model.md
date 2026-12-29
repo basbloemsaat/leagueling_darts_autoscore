@@ -8,13 +8,13 @@ The model is a YOLO11n pose model, exported to ONNX and run with ONNX Runtime on
 
 ```sh
 # 1. Make a dataset from labeled Recordings, keeping some Recordings apart to validate on.
-uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board7-*'
+uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board-91c0d7aa-*'
 
 # 2. Train. The first time, this downloads PyTorch and the pretrained YOLO11n pose model.
 uv run --group train leagueling_darts_autoscore train ~/leagueling_darts_autoscore-dataset --out ~/leagueling_darts_autoscore-model
 
 # 3. Measure it against labeled Recordings it wasn't trained on.
-uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board7-*
+uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board-91c0d7aa-*
 ```
 
 Training runs on the fastest device there is: a CUDA GPU, or `--device mps` on an Apple Silicon Mac; on a CPU it's much slower. `--epochs`, `--imgsz` and `--batch` are passed on to Ultralytics; `--imgsz` is the width of the images the model sees, by default the full width of the images in the dataset, so nothing is scaled down (see [ADR 0012](adr/0012-full-resolution-at-ten-frames-per-second.md)). That takes about 5 GB of memory on the GPU at the default `--batch` of 8; use a smaller batch if that's too much. A model keeps the size it was trained at, so one trained at 640 has to be trained again to see full-resolution images. Everything Ultralytics writes, including its plots and the PyTorch weights, is in `<out>/training/`; the model the engine uses is `<out>/keypoints.onnx`.
@@ -37,8 +37,8 @@ The dataset is a directory in the form Ultralytics reads:
 leagueling_darts_autoscore-dataset/
   data.yaml                        classes and keypoint shape, for Ultralytics
   dataset.json                     what went in: Recordings, images, tips, Calibration points
-  images/train/board3-20261220-213000_cam1_000017.jpg
-  labels/train/board3-20261220-213000_cam1_000017.txt
+  images/train/board-3f2a9c1e-20261220-213000_cam1_000017.jpg
+  labels/train/board-3f2a9c1e-20261220-213000_cam1_000017.txt
   images/val/…
   labels/val/…
 ```
@@ -50,7 +50,7 @@ Images are hard links to the Recording's own JPEGs where possible, so a dataset 
 It prints something like this for each Recording (the numbers here are only an example):
 
 ```
-board7-20261221-200000:
+board-91c0d7aa-20261221-200000:
   412 images, 38 ms each on this computer
   tips: found 501 of 510 (98.2%), off by 1.1 px (median), 3.0 px (95%); 6 found that aren't there
   automatic Calibration: 409 of 412 (99.3%), off by up to 0.6 mm (median), 1.4 mm (95%)

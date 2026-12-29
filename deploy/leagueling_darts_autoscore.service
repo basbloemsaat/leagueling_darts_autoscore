@@ -7,7 +7,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/opt/leagueling_darts_autoscore/bin/leagueling_darts_autoscore run --data-dir /var/lib/leagueling_darts_autoscore --listen 0.0.0.0:8080
+ExecStart=/opt/leagueling_darts_autoscore/bin/leagueling_darts_autoscore run --data-dir /var/lib/leagueling_darts_autoscore --listen 0.0.0.0:8080 --board-id-file /etc/leagueling_darts_autoscore/board-id
 Restart=always
 RestartSec=5
 # Gives a Recording in progress time to be finished properly.

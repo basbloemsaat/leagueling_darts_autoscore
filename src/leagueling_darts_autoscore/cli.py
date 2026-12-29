@@ -21,6 +21,7 @@ from pathlib import Path
 
 from leagueling_darts_autoscore._parsing import listen_address
 from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.board_id import BOARD_ID_FILE, BoardIdError, load_or_create
 
 log = logging.getLogger("leagueling_darts_autoscore")
 
@@ -46,6 +47,10 @@ def main(argv: Sequence[str] | None = None) -> None:
     run.add_argument(
         "--listen", type=listen_address, default=("0.0.0.0", 8080), metavar="HOST:PORT",
         help="address for the web interface (default: 0.0.0.0:8080, reachable from the venue network)",
+    )
+    run.add_argument(
+        "--board-id-file", type=Path, metavar="FILE",
+        help=f"where the Board ID is kept; made if it isn't there (default: {BOARD_ID_FILE} in the data directory)",
     )
     run.add_argument(
         "--model", type=Path, metavar="FILE",
@@ -78,7 +83,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     dataset.add_argument("recordings", type=Path, nargs="+", help="Recordings, or directories of Recordings")
     dataset.add_argument(
         "--val", action="append", default=[], metavar="PATTERN",
-        help="keep the Recordings whose name matches PATTERN (such as 'board7-*') for validation; may be "
+        help="keep the Recordings whose name matches PATTERN (such as 'board-3f2a9c1e-*') for validation; may be "
              "given more than once (default: the last fifth of every Recording)",
     )
 
@@ -106,7 +111,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         format=timestamp + "%(levelname)-7s %(name)s: %(message)s",
     )
     if args.command == "run":
-        run_engine(args.data_dir, args.listen, args.model)
+        run_engine(args.data_dir, args.listen, args.model, args.board_id_file)
     elif args.command == "compact":
         compact_recordings(args.path, args.keep, args.dry_run, args.force)
     elif args.command == "label":
@@ -124,7 +129,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         detect_changes(args.recording)
 
 
-def run_engine(data_dir: Path, listen: tuple[str, int], model: Path | None = None) -> None:
+def run_engine(data_dir: Path, listen: tuple[str, int], model: Path | None = None,
+               board_id_file: Path | None = None) -> None:
     from leagueling_darts_autoscore.engine import Engine
     from leagueling_darts_autoscore.settings import SettingsError, load
     from leagueling_darts_autoscore.web.auth import Admin
@@ -133,10 +139,11 @@ def run_engine(data_dir: Path, listen: tuple[str, int], model: Path | None = Non
     settings_path = data_dir / "settings.toml"
     try:
         settings = load(settings_path)
-    except SettingsError as e:
+        board_id = load_or_create(board_id_file or data_dir / BOARD_ID_FILE)
+    except (SettingsError, BoardIdError) as e:
         sys.exit(f"leagueling_darts_autoscore: {e}")
     admin = Admin(data_dir / "admin-password")
-    engine = Engine(settings, data_dir, settings_path, model_path=model)
+    engine = Engine(settings, board_id, data_dir, settings_path, model_path=model)
     server = make_server(*listen, engine, admin)
 
     def terminate(signum: int, frame: object) -> None:
@@ -146,8 +153,8 @@ def run_engine(data_dir: Path, listen: tuple[str, int], model: Path | None = Non
     engine.start()
     host, port = server.server_address[:2]
     shown = "localhost" if host in ("0.0.0.0", "::") else host
-    log.info("leagueling darts autoscore %s for Board %d; web interface at http://%s:%d/", __version__,
-             settings.board_number, shown, port)
+    log.info("leagueling darts autoscore %s for Board %s; web interface at http://%s:%d/", __version__,
+             board_id, shown, port)
     log.info("data in %s", data_dir)
     if not admin.password_set:
         log.info("no admin password yet: the first person to open the web interface chooses it")

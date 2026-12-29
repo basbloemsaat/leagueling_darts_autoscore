@@ -73,6 +73,13 @@ def test_collects_distinct_tips_and_the_best_place_for_each_calibration_point():
     assert found.calibration_pixels(0.6)[19] is None
 
 
+def test_tips_of_darts_close_together_are_kept_apart():
+    def tips(apart):
+        return len(collect(np.array([[500, 300, 38, 0.9, TIP], [500 + apart, 300, 38, 0.8, TIP]]), 1280).tips)
+    assert tips(17) == 2
+    assert tips(13) == 1  # more likely two guesses at the same tip
+
+
 def test_letterbox_keeps_the_aspect_ratio():
     image = np.zeros((720, 1280, 3), np.uint8)
     image[:, :, 2] = 255  # red, in BGR

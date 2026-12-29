@@ -38,8 +38,10 @@ MODEL_FILE = "keypoints.onnx"
 
 MIN_CONFIDENCE = 0.1
 """Objects the model is less sure of than this aren't reported at all."""
-TIP_SEPARATION = 0.5
-"""Two tips closer than this many box sizes are taken to be the same one."""
+TIP_SEPARATION = 0.4
+"""Two tips closer than this many box sizes are taken to be the same one: about
+15 pixels at 1280 wide. Darts can be closer than that, but much below 0.3 the
+model's several guesses at one tip start to count as separate darts."""
 _PAD = 114  # the grey Ultralytics pads letterboxed images with
 
 

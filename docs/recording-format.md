@@ -15,7 +15,7 @@ Most of that would be the board standing still between darts. So unless compacti
 A downloaded Recording is an uncompressed tar of one directory:
 
 ```
-board3-20261220-213000/
+board-3f2a9c1e-20261220-213000/
   recording.json      what was recorded, and how it ended
   frames.jsonl        one line per moment in time
   changes.jsonl       one line per change the engine detected while recording
@@ -36,7 +36,7 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
 {
   "format": 1,
   "leagueling_darts_autoscore_version": "0.1.0",
-  "board_number": 3,
+  "board_id": "3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35",
   "resolution": "1280x720",
   "cameras": ["/dev/v4l/by-path/...-usb-0:1:1.0-video-index0", "/dev/v4l/by-path/...", ""],
   "fps": 4.0,
@@ -50,6 +50,8 @@ Frames are JPEG at quality 90, at the camera's full resolution. Frame numbers ar
   "compacted": {"time": "2026-12-21T10:02:13.411Z", "keep": 4, "removed": 8204}
 }
 ```
+
+`board_id` is the **Board ID**, of which the first part is also in the Recording's name. Recordings from before Boards had one have a `board_number` instead, and names such as `board3-20261220-213000`; they can be used like any other.
 
 `stopped` is null while recording. If leagueling darts autoscore crashed or lost power during the Recording, it stays null until leagueling darts autoscore starts again and finishes the Recording: `stopped` is then the time of the last frame, `dropped` is null, up to a minute in which nothing changed can be missing at the end, and frames and changes that were only partly written are left out. `dropped` counts frames that are missing because the disk couldn't keep up, and `skipped` those left out while recording because nothing changed (null if it was interrupted; not there in older Recordings). `stop_reason` is `stopped`, `maximum length` (a new Recording took over), `leagueling darts autoscore stopped`, `disk almost full`, `interrupted` (it was finished afterwards), or `error: ...`. `to_compact` is true from when the Recording stopped until it has been compacted, if it's to be. `compacted` is only there once the Recording has been compacted: when it last was, how many frames of each run were kept, and how many frames compacting has removed in all. After compacting, `frames` and `bytes` are what's left.
 

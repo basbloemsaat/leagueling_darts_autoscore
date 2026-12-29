@@ -8,6 +8,8 @@ import pytest
 
 from leagueling_darts_autoscore import Throw
 
+BOARD = "3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35"
+
 
 class Mock:
     """Answers each POST with the next scripted status (204 once the script
@@ -148,8 +150,8 @@ def engine(tmp_path):
     from leagueling_darts_autoscore.settings import Settings
 
     cameras = FakeCameras()
-    settings = Settings(board_number=5, cameras=("cam-a", "cam-b", ""), record_automatically=False)
-    engine = Engine(settings, tmp_path / "data", tmp_path / "data" / "settings.toml", camera_factory=cameras)
+    settings = Settings(cameras=("cam-a", "cam-b", ""), record_automatically=False)
+    engine = Engine(settings, BOARD, tmp_path / "data", tmp_path / "data" / "settings.toml", camera_factory=cameras)
     engine.fake_cameras = cameras
     engine.start()
     yield engine
@@ -194,7 +196,7 @@ def write_recording(directory, frames=12, slots=(True, True, False), changes=(),
                                 for p in slots]}) + "\n"
         for kind, before, after in changes))
     (directory / "recording.json").write_text(json.dumps({
-        "format": 1, "leagueling_darts_autoscore_version": "0.1.0", "board_number": 3,
+        "format": 1, "leagueling_darts_autoscore_version": "0.1.0", "board_id": BOARD,
         "resolution": f"{width}x{height}",
         "cameras": ["a", "b", ""][:len(slots)], "fps": 4.0, "started": "2026-12-20T20:00:00.000Z",
         "stopped": "2026-12-20T20:00:03.000Z", "frames": frames, "dropped": 0, "bytes": 0, "stop_reason": "stopped",

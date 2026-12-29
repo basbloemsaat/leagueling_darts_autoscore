@@ -87,7 +87,7 @@ class LabelHandler(BaseHandler):
                 listing.append({"name": name, "error": str(e)})
                 continue
             m = recording.metadata
-            listing.append({"name": name, "board_number": m.get("board_number"), "started": m.get("started"),
+            listing.append({"name": name, "board_id": m.get("board_id"), "started": m.get("started"),
                             "frames": len(recording.frames), "progress": recording.progress().to_json()})
         self._send_json(listing)
 

@@ -4,15 +4,15 @@ How leagueling darts autoscore reports **Throws** to a **Scorekeeper**. See ADR 
 
 ## Request
 
-For every dart that lands, leagueling darts autoscore sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardnumber}`; `{boardnumber}` is replaced by the **Board number**, and a URL without it is used as is. Only `http://` is supported.
+For every dart that lands, leagueling darts autoscore sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardid}`; `{boardid}` is replaced by the **Board ID**, and a URL without it is used as is. Only `http://` is supported.
 
 ```http
-POST /score/3 HTTP/1.1
+POST /score/3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35 HTTP/1.1
 Content-Type: application/json
 User-Agent: leagueling_darts_autoscore/0.1.0
 
 {
-  "board_number": 3,
+  "board_id": "3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35",
   "sequence": 17,
   "timestamp": "2026-12-20T19:31:05.250Z",
   "segment": 20,
@@ -24,7 +24,7 @@ User-Agent: leagueling_darts_autoscore/0.1.0
 
 | Field          | Type                | Meaning |
 |----------------|---------------------|---------|
-| `board_number` | integer             | The Board the dart landed in. |
+| `board_id`     | GUID, as a string   | The Board the dart landed in: always lowercase, with hyphens. It's made when leagueling darts autoscore is installed, and stays the same unless someone changes it when installing again. |
 | `sequence`     | integer ≥ 1         | Per Board, goes up by one for every Throw detected. Resets to 1 when leagueling darts autoscore restarts. |
 | `timestamp`    | RFC 3339 string, UTC | When the dart landed. |
 | `segment`      | 1–20 or 25          | The wedge the dart is in, or 25 for the outer bull and bull. |
@@ -58,5 +58,5 @@ A Throw that isn't delivered within 5 seconds of being detected is logged and dr
 ```sh
 uv run test-scorekeeper --help
 uv run test-scorekeeper --fail-every 3 --delay-ms 200
-curl localhost:12345/score/3    # every Throw received for Board 3, as JSON
+curl localhost:12345/score/3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35    # every Throw received for that Board, as JSON
 ```

@@ -29,6 +29,7 @@ from typing import Any
 
 from leagueling_darts_autoscore._commit import latest_commit
 from leagueling_darts_autoscore._version import __version__
+from leagueling_darts_autoscore.board_id import short_board_id
 from leagueling_darts_autoscore.calibration import Pixel
 from leagueling_darts_autoscore.calibrator import Calibrator, CameraCalibration, ModelLoader
 from leagueling_darts_autoscore.camera import Camera, CameraState, Frame, FrameSet, open_camera
@@ -133,6 +134,7 @@ class Engine:
     def __init__(
         self,
         settings: Settings,
+        board_id: str,
         data_dir: Path,
         settings_path: Path | None = None,
         camera_factory: CameraFactory = open_camera,
@@ -143,6 +145,7 @@ class Engine:
         """``model_path`` is the keypoint model to use, instead of looking for
         one (see ``leagueling_darts_autoscore.keypoints.find_model``); ``model_loader`` loads
         one, for tests."""
+        self.board_id = board_id
         self.data_dir = data_dir
         self.recordings_dir = data_dir / "recordings"
         self._settings_path = settings_path
@@ -253,8 +256,6 @@ class Engine:
             cameras_changed = old.resolution != settings.resolution or old.cameras != settings.cameras
             if cameras_changed and self._recorder is not None:
                 raise EngineError("stop the Recording before changing cameras")
-            if settings.board_number != old.board_number and self._recorder is not None:
-                raise EngineError("stop the Recording before changing the Board number")
             adjusted = {d for d in settings.cameras if d and (
                 reset.get(d) or settings.adjustments.get(d) != old.adjustments.get(d))}
             if adjusted and self._recorder is not None:
@@ -461,9 +462,9 @@ class Engine:
         try:
             recorder = Recorder(
                 self.recordings_dir,
-                f"board{settings.board_number}-{started:%Y%m%d-%H%M%S}",
+                f"board-{short_board_id(self.board_id)}-{started:%Y%m%d-%H%M%S}",
                 {
-                    "board_number": settings.board_number,
+                    "board_id": self.board_id,
                     "resolution": format_resolution(settings.resolution),
                     "cameras": list(settings.cameras),
                 },
@@ -707,7 +708,7 @@ class Engine:
         return {
             "version": __version__,
             "commit": self._commit,
-            "board_number": settings.board_number,
+            "board_id": self.board_id,
             "uptime": round(time.monotonic() - self._started_at),
             "cameras": camera_status,
             "cameras_running": sum(c["state"] == CameraState.RUNNING for c in camera_status),

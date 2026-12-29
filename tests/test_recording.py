@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import numpy as np
 import pytest
-from conftest import write_recording
+from conftest import BOARD, write_recording
 
 from leagueling_darts_autoscore.camera import Frame, FrameSet
 from leagueling_darts_autoscore.change import CameraChange, Change, ChangeDetector, ChangeKind, DetectorConfig
@@ -37,7 +37,7 @@ def frame_set(t, slots=(True, True, False), value=None):
 
 def record(root, seconds=3.0, name="board1-test", **kwargs):
     kwargs.setdefault("max_queued", 1000)  # frames are offered much faster than real time
-    recorder = Recorder(root, name, {"board_number": 1, "cameras": ["a", "b", ""]}, 3, **kwargs)
+    recorder = Recorder(root, name, {"board_id": BOARD, "cameras": ["a", "b", ""]}, 3, **kwargs)
     for i in range(int(seconds * 10)):
         recorder.offer(frame_set(i / 10))
     return recorder
@@ -61,7 +61,7 @@ def test_keeps_about_four_frames_a_second(tmp_path):
 
     metadata = json.loads((directory / "recording.json").read_text())
     assert metadata["format"] == 1
-    assert metadata["board_number"] == 1
+    assert metadata["board_id"] == BOARD
     assert metadata["fps"] == 4.0
     assert metadata["frames"] == status.frames
     assert metadata["stopped"] is not None

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from leagueling_darts_autoscore._parsing import is_int
+from leagueling_darts_autoscore.board_id import BoardIdError, parse_board_id
 from leagueling_darts_autoscore.score import Score
 
 
@@ -42,7 +43,7 @@ class Throw:
     the precision sent on the wire, so a Throw survives a round trip unchanged.
     """
 
-    board_number: int
+    board_id: str
     sequence: int
     """Per Board, starts at 1 and goes up by one for every Throw detected,
     including Throws that end up being dropped, so the Scorekeeper can detect
@@ -52,8 +53,10 @@ class Throw:
     score: Score
 
     def __post_init__(self) -> None:
-        if not is_int(self.board_number) or self.board_number < 0:
-            raise ThrowError(f"board_number must be a non-negative integer, got {self.board_number!r}")
+        try:
+            object.__setattr__(self, "board_id", parse_board_id(self.board_id))
+        except BoardIdError as e:
+            raise ThrowError(f"board_id: {e}") from None
         if not is_int(self.sequence) or self.sequence < 1:
             raise ThrowError(f"sequence must be an integer >= 1, got {self.sequence!r}")
         if not isinstance(self.timestamp, datetime) or self.timestamp.tzinfo is None:
@@ -65,7 +68,7 @@ class Throw:
 
     def to_json(self) -> dict[str, Any]:
         return {
-            "board_number": self.board_number,
+            "board_id": self.board_id,
             "sequence": self.sequence,
             "timestamp": format_timestamp(self.timestamp),
             **self.score.to_json(),
@@ -76,11 +79,11 @@ class Throw:
         """Parses and validates a Throw as received from the wire."""
         if not isinstance(data, dict):
             raise ThrowError(f"a Throw must be a JSON object, got {type(data).__name__}")
-        for field in ("board_number", "sequence", "timestamp"):
+        for field in ("board_id", "sequence", "timestamp"):
             if field not in data:
                 raise ThrowError(f"missing field {field!r}")
         return cls(
-            board_number=data["board_number"],
+            board_id=data["board_id"],
             sequence=data["sequence"],
             timestamp=parse_timestamp(data["timestamp"]),
             score=Score.from_json(data),

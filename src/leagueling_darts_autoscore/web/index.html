@@ -198,9 +198,11 @@
       <fieldset class="admin-only">
         <div class="two">
           <div style="display: grid; gap: .6rem">
-            <label>Board number <input name="board_number" type="number" min="0" max="9999" required></label>
+            <div>Board ID <code id="board-id"></code>
+              <div class="muted small">Goes with every Throw that's reported. It was made when leagueling darts autoscore was
+                installed, and can only be changed by installing again (see docs/setup.md).</div></div>
             <label>Scorekeeper URL <input name="url" required>
-              <span class="muted small">{boardnumber} is replaced by the Board number. Only http:// is supported.</span></label>
+              <span class="muted small">{boardid} is replaced by the Board ID. Only http:// is supported.</span></label>
             <label>Camera resolution <select name="resolution"></select>
               <span class="muted small">Images are used at this resolution everywhere, so lower means less precise. Cameras are
                 read 10 times a second; choose a lower one only if a camera can't keep that up.</span></label>
@@ -767,7 +769,8 @@ $("#adjust-dialog").addEventListener("close", () => { adjusting = null; });
 
 function render() {
   if (!cameraCards.length) buildCameras(status.cameras.length);
-  $("#board").textContent = `Board ${status.board_number}`;
+  $("#board").textContent = `Board ${status.board_id.slice(0, 8)}`;
+  $("#board").title = $("#board-id").textContent = status.board_id;
   $("#commit").textContent = status.commit ? `Latest commit: ${dateTime(status.commit.time)}` : "";
   $("#commit").title = status.commit ? `${status.commit.hash.slice(0, 7)}, ${status.commit.time}` : "";
   const running = status.cameras_running, assigned = status.cameras.filter(c => c.state !== "unassigned").length;
@@ -971,7 +974,6 @@ async function loadSettings(force = false) {
   $("#devices").replaceChildren(...devices.map(d => el("option", { value: d.path }, d.name)));
   if (settingsDirty && !force) return;  // someone started typing while this was loading
   const form = $("#settings");
-  form.board_number.value = settings.board_number;
   form.url.value = settings.scorekeeper.url;
   form.resolution.replaceChildren(...settings.choices.resolutions.map(r => el("option", { value: r }, r.replace("x", " × "))));
   form.resolution.value = settings.cameras.resolution;
@@ -989,7 +991,6 @@ $("#settings").addEventListener("submit", async (event) => {
   const form = event.target, message = $("#settings-message");
   try {
     await api("PUT", "/api/settings", {
-      board_number: Number(form.board_number.value),
       scorekeeper: { url: form.url.value },
       cameras: { resolution: form.resolution.value, devices: [1, 2, 3].map(i => form[`camera${i}`].value) },
       recordings: { automatic: form.record.checked, compact: form.compact.checked },

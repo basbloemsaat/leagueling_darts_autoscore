@@ -8,7 +8,7 @@ from datetime import datetime
 
 import cv2
 import pytest
-from conftest import wait_for, write_recording
+from conftest import BOARD, wait_for, write_recording
 from drawn_board import camera, draw
 from test_calibration import seen
 from test_calibrator import FakeModel
@@ -35,7 +35,7 @@ def show(engine, transform):
 
 def test_status(engine):
     status = wait_for(lambda: (s := engine.status())["detector"]["processing_fps"] and s)
-    assert status["board_number"] == 5
+    assert status["board_id"] == BOARD
     assert [c["state"] for c in status["cameras"]] == ["running", "running", "unassigned"]
     assert status["cameras_running"] == 2
     assert status["cameras"][0]["device"] == "cam-a"
@@ -70,7 +70,7 @@ def test_detects_throws_and_takeouts(engine):
 def test_settings_are_saved_and_only_changed_cameras_reopened(engine, tmp_path):
     a = engine.fake_cameras.by_device("cam-a")
     b = engine.fake_cameras.by_device("cam-b")
-    new = Settings(board_number=6, cameras=("cam-a", "cam-c", "cam-d"))
+    new = Settings(cameras=("cam-a", "cam-c", "cam-d"))
     engine.update_settings(new)
     assert engine.settings == new
     assert load(tmp_path / "data" / "settings.toml") == new
@@ -78,7 +78,7 @@ def test_settings_are_saved_and_only_changed_cameras_reopened(engine, tmp_path):
     assert b.closed
     assert [c["device"] for c in engine.status()["cameras"]] == ["cam-a", "cam-c", "cam-d"]
 
-    engine.update_settings(Settings(board_number=6, resolution=(640, 480), cameras=new.cameras))
+    engine.update_settings(Settings(resolution=(640, 480), cameras=new.cameras))
     assert a.closed  # a new resolution reopens every camera
     assert engine.fake_cameras.by_device("cam-a").resolution == (640, 480)
 
@@ -91,8 +91,8 @@ def test_cameras_are_closed_before_their_device_is_reopened(engine, monkeypatch)
         return make(device, resolution)
 
     monkeypatch.setattr(engine, "_camera_factory", exclusive)
-    engine.update_settings(Settings(board_number=5, cameras=("cam-b", "cam-a", "")))  # swapped
-    engine.update_settings(Settings(board_number=5, resolution=(640, 480), cameras=("cam-b", "cam-a", "")))
+    engine.update_settings(Settings(cameras=("cam-b", "cam-a", "")))  # swapped
+    engine.update_settings(Settings(resolution=(640, 480), cameras=("cam-b", "cam-a", "")))
     assert [c["device"] for c in engine.status()["cameras"]] == ["cam-b", "cam-a", ""]
     assert engine.status()["cameras_running"] == 2
 
@@ -100,7 +100,7 @@ def test_cameras_are_closed_before_their_device_is_reopened(engine, monkeypatch)
 def test_recording(engine):
     time.sleep(0.3)
     name = engine.start_recording()
-    assert name.startswith("board5-")
+    assert name.startswith("board-3f2a9c1e-")
     with pytest.raises(EngineError, match="already recording"):
         engine.start_recording()
     show(engine, with_dart)
@@ -109,18 +109,16 @@ def test_recording(engine):
     assert status["name"] == name and status["frames"] >= 4
 
     with pytest.raises(EngineError, match="stop the Recording"):
-        engine.update_settings(Settings(board_number=5, cameras=("cam-a", "", "")))
-    with pytest.raises(EngineError, match="stop the Recording"):
-        engine.update_settings(Settings(board_number=7, cameras=("cam-a", "cam-b", "")))
+        engine.update_settings(Settings(cameras=("cam-a", "", "")))
     with pytest.raises(EngineError, match="stop the Recording"):
         engine.delete_recording(name)
-    engine.update_settings(Settings(board_number=5, scorekeeper_url="http://10.0.0.9/x",
+    engine.update_settings(Settings(scorekeeper_url="http://10.0.0.9/x",
                                     cameras=("cam-a", "cam-b", "")))
 
     info = engine.stop_recording()
     assert info.name == name and info.complete
     assert 5 <= info.metadata["frames"] <= 8
-    assert info.metadata["board_number"] == 5
+    assert info.metadata["board_id"] == BOARD
     assert info.metadata["cameras"] == ["cam-a", "cam-b", ""]
     assert engine.status()["recording"] is None
     with pytest.raises(EngineError, match="not recording"):
@@ -142,7 +140,7 @@ def test_recording(engine):
 def test_cannot_record_without_cameras(tmp_path):
     from leagueling_darts_autoscore.engine import Engine
 
-    engine = Engine(Settings(), tmp_path)
+    engine = Engine(Settings(), BOARD, tmp_path)
     engine.start()
     try:
         with pytest.raises(EngineError, match="no cameras"):
@@ -174,7 +172,7 @@ def metadata(engine, name):
 
 
 def test_compacting_can_be_switched_off_and_done_on_request(engine):
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), compact_recordings=False))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-b", ""), compact_recordings=False))
     time.sleep(0.3)
     name = record(engine, 1.5)
     assert engine.compacting() == []
@@ -190,7 +188,7 @@ def test_compacting_can_be_switched_off_and_done_on_request(engine):
 
 
 def test_an_interrupted_recording_can_be_compacted_but_not_one_in_progress(engine):
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), compact_recordings=False))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-b", ""), compact_recordings=False))
     time.sleep(0.3)
     name = record(engine, 1.5)
     path = engine.recording_path(name) / "recording.json"
@@ -250,7 +248,7 @@ def calibrating_engine(tmp_path):
     from leagueling_darts_autoscore.engine import Engine
 
     model = FakeModel(HALF)
-    engine = Engine(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), record_automatically=False),
+    engine = Engine(Settings(cameras=("cam-a", "cam-b", ""), record_automatically=False),
                     tmp_path / "data", tmp_path / "data" / "settings.toml",
                     camera_factory=FakeCameras(), model_loader=lambda: model)
     engine.fake_cameras = engine._camera_factory
@@ -311,16 +309,16 @@ def test_calibrating_on_request_and_by_hand(calibrating_engine):
     engine.forget_calibration(1)
     assert engine.calibration(1) is None
 
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
     with pytest.raises(EngineError, match="switched off"):
         engine.calibrate_now()
 
 
 def test_a_camera_that_is_replaced_is_calibrated_afresh(calibrating_engine):
     engine = calibrating_engine
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-b", ""), calibrate_automatically=False))
     engine.calibrate_by_hand(1, HALF)
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-c", ""), calibrate_automatically=False))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-c", ""), calibrate_automatically=False))
     assert engine.calibration(1) is None
 
 
@@ -409,8 +407,8 @@ def unattended(tmp_path):
     engines = []
 
     def start(factory=None, **settings):
-        settings = {"board_number": 5, "cameras": ("cam-a", "cam-b", ""), "compact_recordings": False, **settings}
-        engine = Engine(Settings(**settings), tmp_path / "data", tmp_path / "data" / "settings.toml",
+        settings = {"cameras": ("cam-a", "cam-b", ""), "compact_recordings": False, **settings}
+        engine = Engine(Settings(**settings), BOARD, tmp_path / "data", tmp_path / "data" / "settings.toml",
                         camera_factory=factory or FakeCameras())
         engine.fake_cameras = engine._camera_factory
         engine.start()
@@ -432,7 +430,7 @@ def test_recording_starts_with_the_engine(unattended):
     assert engine.stop_recording().name == name
     time.sleep(0.5)
     assert recording(engine) is None  # someone stopped it, to change a camera, say
-    engine.update_settings(Settings(board_number=5, cameras=("cam-a", "cam-c", "")))
+    engine.update_settings(Settings(cameras=("cam-a", "cam-c", "")))
     time.sleep(0.5)
     assert recording(engine) is None
 
@@ -443,7 +441,7 @@ def test_recording_only_starts_automatically_if_wanted_and_possible(unattended):
     time.sleep(0.5)
     assert recording(off) is None
     # Cameras can't be adjusted while recording, so setting up a new Board doesn't start it.
-    empty.update_settings(Settings(board_number=5, cameras=("cam-a", "", "")))
+    empty.update_settings(Settings(cameras=("cam-a", "", "")))
     time.sleep(0.5)
     assert recording(empty) is None
 

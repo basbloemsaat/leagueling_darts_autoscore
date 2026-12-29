@@ -2,10 +2,8 @@
 
 See ADR 0009. The file looks like this::
 
-    board_number = 3
-
     [scorekeeper]
-    url = "http://localhost:12345/score/{boardnumber}"
+    url = "http://localhost:12345/score/{boardid}"
 
     [cameras]
     resolution = "1280x720"
@@ -30,6 +28,7 @@ from __future__ import annotations
 import os
 import tempfile
 import tomllib
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +38,7 @@ import tomli_w
 
 from leagueling_darts_autoscore._parsing import is_int
 from leagueling_darts_autoscore.controls import ADJUSTMENTS
-from leagueling_darts_autoscore.report import DEFAULT_URL, ConfigError, ReporterConfig
+from leagueling_darts_autoscore.report import BOARD_ID_PLACEHOLDER, DEFAULT_URL, ConfigError, ReporterConfig
 
 CAMERA_SLOTS = 3
 """Cameras in the reference rig (ADR 0001). A slot may be left empty."""
@@ -61,7 +60,6 @@ def format_resolution(resolution: tuple[int, int]) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    board_number: int = 1
     scorekeeper_url: str = DEFAULT_URL
     resolution: tuple[int, int] = (1280, 720)
     cameras: tuple[str, ...] = ("",) * CAMERA_SLOTS
@@ -78,10 +76,8 @@ class Settings:
     ``leagueling_darts_autoscore.controls``). The rest is left to the camera."""
 
     def __post_init__(self) -> None:
-        if not is_int(self.board_number) or not 0 <= self.board_number <= 9999:
-            raise SettingsError(f"Board number must be a whole number from 0 to 9999, got {self.board_number!r}")
         try:
-            ReporterConfig(self.board_number, url=self.scorekeeper_url).resolved_url()
+            ReporterConfig(str(uuid.UUID(int=0)), url=self.scorekeeper_url).resolved_url()
         except ConfigError as e:
             raise SettingsError(str(e)) from None
         if tuple(self.resolution) not in RESOLUTIONS:
@@ -110,7 +106,6 @@ class Settings:
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
-            "board_number": self.board_number,
             "scorekeeper": {"url": self.scorekeeper_url},
             "cameras": {
                 "resolution": format_resolution(self.resolution),
@@ -133,7 +128,6 @@ class Settings:
         cameras = _Table(root.pop("cameras", {}), "[cameras]")
         recordings = _Table(root.pop("recordings", {}), "[recordings]")
         calibration = _Table(root.pop("calibration", {}), "[calibration]")
-        board_number = root.pop("board_number", defaults.board_number)
         url = scorekeeper.pop("url", defaults.scorekeeper_url)
         resolution = cameras.pop("resolution", format_resolution(defaults.resolution))
         devices = cameras.pop("devices", list(defaults.cameras))
@@ -151,7 +145,6 @@ class Settings:
         if not isinstance(devices, list):
             raise SettingsError(f"camera devices must be a list, got {devices!r}")
         return cls(
-            board_number=board_number,
             scorekeeper_url=url.strip(),
             resolution=_parse_resolution(resolution),
             cameras=tuple(devices),
@@ -204,10 +197,20 @@ def load(path: Path) -> Settings:
         return Settings()
     except tomllib.TOMLDecodeError as e:
         raise SettingsError(f"{path}: {e}") from None
+    _update_old_settings(data)
     try:
         return Settings.from_dict(data)
     except SettingsError as e:
         raise SettingsError(f"{path}: {e}") from None
+
+
+def _update_old_settings(data: dict[str, Any]) -> None:
+    """Settings from before Boards had a Board ID (ADR 0015) have a Board
+    number, which isn't used any more, also not in the Scorekeeper URL."""
+    data.pop("board_number", None)
+    scorekeeper = data.get("scorekeeper")
+    if isinstance(scorekeeper, dict) and isinstance(scorekeeper.get("url"), str):
+        scorekeeper["url"] = scorekeeper["url"].replace("{boardnumber}", BOARD_ID_PLACEHOLDER)
 
 
 def save(path: Path, settings: Settings) -> None:

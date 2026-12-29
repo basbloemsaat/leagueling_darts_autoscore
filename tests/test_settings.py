@@ -5,8 +5,7 @@ from leagueling_darts_autoscore.settings import Settings, SettingsError, load, s
 
 def test_defaults():
     s = Settings()
-    assert s.board_number == 1
-    assert s.scorekeeper_url == "http://localhost:12345/score/{boardnumber}"
+    assert s.scorekeeper_url == "http://localhost:12345/score/{boardid}"
     assert s.resolution == (1280, 720)
     assert s.cameras == ("", "", "")
     assert s.compact_recordings is True
@@ -19,11 +18,10 @@ def test_missing_file_gives_defaults(tmp_path):
 
 def test_round_trip_through_toml(tmp_path):
     path = tmp_path / "sub" / "settings.toml"
-    settings = Settings(7, "http://10.0.0.5/throws/{boardnumber}", (640, 480), ("/dev/video0", "", "synthetic"))
+    settings = Settings("http://10.0.0.5/throws/{boardid}", (640, 480), ("/dev/video0", "", "synthetic"))
     save(path, settings)
     assert load(path) == settings
     text = path.read_text()
-    assert "board_number = 7" in text
     assert 'resolution = "640x480"' in text
     assert "[recordings]\nautomatic = true\ncompact = true" in text
     off = Settings(compact_recordings=False)
@@ -34,13 +32,24 @@ def test_round_trip_through_toml(tmp_path):
 
 def test_partial_file_keeps_defaults_for_the_rest(tmp_path):
     path = tmp_path / "settings.toml"
-    path.write_text("board_number = 4\n[cameras]\ndevices = ['synthetic', 'synthetic', '']\n")
-    assert load(path) == Settings(board_number=4, cameras=("synthetic", "synthetic", ""))
+    path.write_text("[cameras]\ndevices = ['synthetic', 'synthetic', '']\n")
+    assert load(path) == Settings(cameras=("synthetic", "synthetic", ""))
+
+
+def test_settings_from_before_the_board_id_still_load(tmp_path):
+    path = tmp_path / "settings.toml"
+    path.write_text('board_number = 3\n[scorekeeper]\nurl = "http://10.0.0.5/score/{boardnumber}"\n')
+    settings = load(path)
+    assert settings == Settings("http://10.0.0.5/score/{boardid}")
+    save(path, settings)
+    assert "number" not in path.read_text()
+    assert load(path) == settings
 
 
 def test_from_dict_fills_in_from_a_base():
-    base = Settings(board_number=9, cameras=("/dev/video0", "", ""))
-    assert Settings.from_dict({"board_number": 2}, base=base) == Settings(2, cameras=("/dev/video0", "", ""))
+    base = Settings(compact_recordings=False, cameras=("/dev/video0", "", ""))
+    assert Settings.from_dict({"calibration": {"automatic": False}}, base=base) == Settings(
+        compact_recordings=False, calibrate_automatically=False, cameras=("/dev/video0", "", ""))
 
 
 def test_device_names_are_trimmed():
@@ -50,10 +59,8 @@ def test_device_names_are_trimmed():
 @pytest.mark.parametrize(
     "data",
     [
-        {"board_number": -1},
-        {"board_number": "3"},
-        {"board_number": True},
-        {"board_number": 10000},
+        {"board_number": 3},
+        {"board_id": "3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35"},
         {"recordings": {"compact": "yes"}},
         {"recordings": {"automatic": 1}},
         {"recordings": {"compress": True}},
@@ -65,7 +72,7 @@ def test_device_names_are_trimmed():
         {"cameras": {"devices": ["", ""]}},
         {"cameras": {"devices": "/dev/video0"}},
         {"cameras": {"devices": ["/dev/video0", "/dev/video0", ""]}},
-        {"board_nummer": 3},
+        {"scorekeper": {}},
         {"cameras": {"fps": 30}},
         [],
     ],
@@ -81,10 +88,10 @@ def test_synthetic_may_be_used_more_than_once():
 
 def test_bad_file_names_the_file(tmp_path):
     path = tmp_path / "settings.toml"
-    path.write_text("board_number = \n")
+    path.write_text("[cameras\n")
     with pytest.raises(SettingsError, match="settings.toml"):
         load(path)
-    path.write_text("board_number = -3\n")
+    path.write_text("scorekeeper = 3\n")
     with pytest.raises(SettingsError, match="settings.toml"):
         load(path)
 
@@ -108,7 +115,7 @@ def test_camera_adjustments(tmp_path):
     save(path, settings)
     assert load(path) == settings
     assert load(path).adjustments == {device: {"exposure": 150, "focus": 0}}
-    assert Settings.from_dict({"board_number": 2}, base=settings).adjustments == settings.adjustments
+    assert Settings.from_dict({"recordings": {"compact": False}}, base=settings).adjustments == settings.adjustments
     assert "adjustments" not in Settings().to_dict()["cameras"]
     for bad in ("bright", {device: 5}, {device: {"zoom": 3}}, {device: {"focus": 1.5}}, {device: {"focus": True}}):
         with pytest.raises(SettingsError):

@@ -14,7 +14,7 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 
 ## Roadmap
 
-1. Test Scorekeeper (`POST localhost:12345/score/{boardnumber}`) and the reporting client
+1. Test Scorekeeper (`POST localhost:12345/score/{boardid}`) and the reporting client
 2. Board geometry: board-plane position → Segment and Bed, with unit tests
 3. Three-camera capture, recording and change detection, with the web interface for configuration and status
 4. Labeling tool; collect the first ~5,000 labeled darts
@@ -28,11 +28,11 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 uv run leagueling_darts_autoscore run
 ```
 
-This starts the engine and its web interface on port 8080, reachable from the venue network (`--listen 127.0.0.1:8080` keeps it on the box). Everything is set up from there: the Board number, the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
+This starts the engine and its web interface on port 8080, reachable from the venue network (`--listen 127.0.0.1:8080` keeps it on the box). Everything is set up from there: the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
 
 To install leagueling darts autoscore on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
 
-Settings, the admin password, Calibrations and Recordings are kept in `~/.local/share/leagueling_darts_autoscore` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
+Settings, the Board ID, the admin password, Calibrations and Recordings are kept in `~/.local/share/leagueling_darts_autoscore` (`--data-dir` to change). To reset a forgotten admin password, delete `admin-password` there; the next person to open the interface chooses a new one.
 
 leagueling darts autoscore doesn't score darts yet (roadmap step 6). For now it detects when something changes on the board, telling apart Throws, Takeouts, and changes of lighting or camera position, and makes Recordings for labeling (see [docs/recording-format.md](docs/recording-format.md)). Recording starts by itself with the engine, in Recordings of at most 30 minutes, unless that's switched off in the settings. It calibrates its cameras automatically by the board's colours, once you've clicked the 20 in each camera's image, and draws the board's lines over the image so you can check (see [docs/setup.md](docs/setup.md#calibration)).
 
@@ -52,9 +52,9 @@ See [docs/labeling.md](docs/labeling.md) for how, and for the format of the Labe
 The model that finds tips and Calibration points is trained on labeled Recordings, on your own computer:
 
 ```sh
-uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board7-*'
+uv run leagueling_darts_autoscore dataset ~/leagueling_darts_autoscore-dataset ~/leagueling_darts_autoscore-recordings --val 'board-91c0d7aa-*'
 uv run --group train leagueling_darts_autoscore train ~/leagueling_darts_autoscore-dataset --out ~/leagueling_darts_autoscore-model
-uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board7-*
+uv run leagueling_darts_autoscore check-model ~/leagueling_darts_autoscore-model/keypoints.onnx ~/leagueling_darts_autoscore-recordings/board-91c0d7aa-*
 ```
 
 See [docs/model.md](docs/model.md) for what goes into the dataset, how to read the results, and how to put the model on a Board.
@@ -73,7 +73,7 @@ mkdir -p /tmp/leagueling_darts_autoscore && printf '[cameras]\ndevices = ["synth
 uv run leagueling_darts_autoscore run --data-dir /tmp/leagueling_darts_autoscore    # then open http://localhost:8080/
 
 # Replay a Recording through change detection, or label it:
-uv run leagueling_darts_autoscore detect /tmp/leagueling_darts_autoscore/recordings/board1-20261220-213000
+uv run leagueling_darts_autoscore detect /tmp/leagueling_darts_autoscore/recordings/board-3f2a9c1e-20261220-213000
 uv run leagueling_darts_autoscore label /tmp/leagueling_darts_autoscore/recordings
 
 # Try the reporting client against the test Scorekeeper:

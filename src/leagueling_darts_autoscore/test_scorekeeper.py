@@ -5,8 +5,8 @@ against the wire format, reports gaps, duplicates and engine restarts in the
 sequence numbers, and can simulate a slow or failing Scorekeeper to exercise
 the reporting client's retries.
 
-    POST /score/{boardnumber}   receive a Throw (see docs/scorekeeper-api.md)
-    GET  /score/{boardnumber}   every Throw received for that Board, as JSON
+    POST /score/{boardid}   receive a Throw (see docs/scorekeeper-api.md)
+    GET  /score/{boardid}   every Throw received for that Board, as JSON
 """
 
 from __future__ import annotations
@@ -25,9 +25,10 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from leagueling_darts_autoscore._parsing import listen_address
+from leagueling_darts_autoscore.board_id import BoardIdError, parse_board_id, short_board_id
 from leagueling_darts_autoscore.throw import Throw
 
-_PATH = re.compile(r"^/score/(\d+)/?$")
+_PATH = re.compile(r"^/score/([^/]+)/?$")
 
 
 # How a received Throw relates to the ones received since the engine last started.
@@ -105,7 +106,7 @@ class Scorekeeper:
         self.delay = delay
         self.out = out if out is not None else sys.stdout
         self._lock = threading.Lock()
-        self._boards: dict[int, _BoardLog] = {}
+        self._boards: dict[str, _BoardLog] = {}
         self._posts = 0
 
     def print(self, line: str) -> None:
@@ -117,7 +118,7 @@ class Scorekeeper:
             self._posts += 1
             return self._posts
 
-    def throws(self, board: int) -> list[Throw]:
+    def throws(self, board: str) -> list[Throw]:
         with self._lock:
             log = self._boards.get(board)
             return list(log.throws) if log else []
@@ -125,7 +126,7 @@ class Scorekeeper:
     def receive(self, throw: Throw) -> None:
         """Records a valid Throw and prints it, with any gap, duplicate or restart."""
         with self._lock:
-            log = self._boards.setdefault(throw.board_number, _BoardLog())
+            log = self._boards.setdefault(throw.board_id, _BoardLog())
             arrival = classify(log.throws[log.run_start :], throw)
             lines = [_format_throw(throw)]
             pad = " " * 10
@@ -156,7 +157,7 @@ def _format_throw(throw: Throw) -> str:
     landed = throw.timestamp.astimezone().strftime("%H:%M:%S.%f")[:-3]
     score = throw.score
     return (
-        f"board {throw.board_number:<3} #{throw.sequence:<4} {str(score):<5} {score.points:>3}  "
+        f"board {short_board_id(throw.board_id)} #{throw.sequence:<4} {str(score):<5} {score.points:>3}  "
         f"{score.bed.label:<13} landed {landed}  ({latency_ms} ms ago)"
     )
 
@@ -176,7 +177,7 @@ class _Handler(BaseHTTPRequestHandler):
         n = sk.next_post()
         time.sleep(sk.delay)
         if sk.fail_every and n % sk.fail_every == 0:
-            sk.print(f"board {board:<3} POST #{n}: simulated failure, answering 503")
+            sk.print(f"board {short_board_id(board)} POST #{n}: simulated failure, answering 503")
             self._send(HTTPStatus.SERVICE_UNAVAILABLE)
             return
 
@@ -195,9 +196,9 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             self._reject(board, HTTPStatus.UNPROCESSABLE_ENTITY, f"invalid Throw: {e}")
             return
-        if throw.board_number != board:
+        if throw.board_id != board:
             self._reject(board, HTTPStatus.BAD_REQUEST,
-                         f"board_number {throw.board_number} in body doesn't match {board} in URL")
+                         f"board_id {throw.board_id} in body doesn't match {board} in URL")
             return
 
         sk.receive(throw)
@@ -210,15 +211,19 @@ class _Handler(BaseHTTPRequestHandler):
         throws = [t.to_json() for t in self.server.scorekeeper.throws(board)]
         self._send(HTTPStatus.OK, json.dumps(throws, indent=2) + "\n", "application/json")
 
-    def _board(self) -> int | None:
-        """The Board number in the path, or None after answering 404."""
+    def _board(self) -> str | None:
+        """The Board ID in the path, or None after answering 404."""
         if match := _PATH.match(self.path.split("?", 1)[0]):
-            return int(match.group(1))
-        self._send(HTTPStatus.NOT_FOUND, "not found: use /score/{boardnumber}\n")
+            try:
+                return parse_board_id(match.group(1))
+            except BoardIdError as e:
+                self._send(HTTPStatus.NOT_FOUND, f"not found: {e}\n")
+                return None
+        self._send(HTTPStatus.NOT_FOUND, "not found: use /score/{boardid}\n")
         return None
 
-    def _reject(self, board: int, status: HTTPStatus, message: str) -> None:
-        self.server.scorekeeper.print(f"board {board:<3} !! rejected: {message}")
+    def _reject(self, board: str, status: HTTPStatus, message: str) -> None:
+        self.server.scorekeeper.print(f"board {short_board_id(board)} !! rejected: {message}")
         self._send(status, message + "\n")
 
     def _send(self, status: HTTPStatus, body: str = "", content_type: str = "text/plain") -> None:
@@ -280,7 +285,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     scorekeeper = Scorekeeper(fail_every=args.fail_every, delay=max(0, args.delay_ms) / 1000)
     server = make_server(*args.listen, scorekeeper)
     host, port = server.server_address[:2]
-    print(f"test Scorekeeper listening on http://{host}:{port}/score/{{boardnumber}}", flush=True)
+    print(f"test Scorekeeper listening on http://{host}:{port}/score/{{boardid}}", flush=True)
     if n := scorekeeper.fail_every:
         print(f"simulating failure: POST #{n}, #{2 * n}, #{3 * n}, ... get 503", flush=True)
     if args.delay_ms > 0:

@@ -8,9 +8,9 @@ leagueling darts autoscore watches a steel-tip dartboard through cameras and rep
 One physical dartboard together with its camera rig, watched by exactly one leagueling darts autoscore instance.
 _Avoid_: Target, station, rig (for the whole unit)
 
-**Board number**:
-The stable number that identifies a **Board** within a venue, and that accompanies everything reported about it.
-_Avoid_: Board ID, board name
+**Board ID**:
+The globally unique identifier (GUID) of a **Board**, which accompanies everything reported about it.
+_Avoid_: Board number, board name
 
 **Calibration**:
 The mapping from one camera's image onto the face of the **Board**, derived from the board's colours or from **Calibration points**.

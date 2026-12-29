@@ -8,7 +8,7 @@ Download Recordings from the engine's web interface and unpack them into one dir
 
 ```sh
 mkdir -p ~/leagueling_darts_autoscore-recordings && cd ~/leagueling_darts_autoscore-recordings
-tar xf ~/Downloads/leagueling_darts_autoscore-board3-20261220-213000.tar
+tar xf ~/Downloads/leagueling_darts_autoscore-board-3f2a9c1e-20261220-213000.tar
 uv run --project <path to leagueling_darts_autoscore> leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings
 ```
 
