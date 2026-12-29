@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 BOARD_ID_PLACEHOLDER = "{boardid}"
 """Placeholder in ``ReporterConfig.url`` that is replaced by the Board ID."""
 
-DEFAULT_URL = "http://localhost:12345/score/{boardid}"
+DEFAULT_URL = "http://localhost:12344/score/{boardid}"
 """Default Scorekeeper URL: the test Scorekeeper on the same machine."""
 
 USER_AGENT = f"leagueling_darts_autoscore/{__version__}"

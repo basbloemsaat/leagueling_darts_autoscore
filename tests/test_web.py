@@ -137,7 +137,7 @@ def test_other_sites_cannot_make_changes(client):
 
 def test_other_domain_names_are_refused(client):
     # DNS rebinding: the browser believes evil.example is this server, so Origin and Host agree.
-    headers = {"Host": "evil.example:8080", "Origin": "http://evil.example:8080"}
+    headers = {"Host": "evil.example:12345", "Origin": "http://evil.example:12345"}
     assert client.json("POST", "/api/admin/setup", {"password": "takeover123"}, headers=headers)[0] == 403
     assert client.json("GET", "/api/status", headers=headers)[0] == 403
     assert client.json("GET", "/api/status")[1]["admin"]["password_set"] is False
@@ -145,11 +145,11 @@ def test_other_domain_names_are_refused(client):
 
 def test_local_host_names(monkeypatch):
     monkeypatch.setattr(base.socket, "gethostname", lambda: "Board3.venue.example")
-    for host in ("192.168.1.20:8080", "10.0.0.5", "[fe80::1]:8080", "localhost:8080", "board3", "Board3.local:8080",
-                 "board3.lan", "board3.home.arpa", "board3.local.", "board3.venue.example:8080"):
+    for host in ("192.168.1.20:12345", "10.0.0.5", "[fe80::1]:12345", "localhost:12345", "board3", "Board3.local:12345",
+                 "board3.lan", "board3.home.arpa", "board3.local.", "board3.venue.example:12345"):
         assert web.is_local_host(host), host
-    for host in ("evil.example", "board3.evil.example:8080", "192.168.1.20.evil.example", "local.example",
-                 "[::1", ":8080"):
+    for host in ("evil.example", "board3.evil.example:12345", "192.168.1.20.evil.example", "local.example",
+                 "[::1", ":12345"):
         assert not web.is_local_host(host), host
 
 

@@ -268,9 +268,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         description="Test Scorekeeper: receives Throws from leagueling darts autoscore and prints them.",
     )
     parser.add_argument(
-        "--listen", type=listen_address, default=("127.0.0.1", 12345), metavar="HOST:PORT",
-        help="address to listen on (default 127.0.0.1:12345); "
-        "use 0.0.0.0:12345 to accept Throws from other machines",
+        "--listen", type=listen_address, default=("127.0.0.1", 12344), metavar="HOST:PORT",
+        help="address to listen on (default 127.0.0.1:12344); "
+        "use 0.0.0.0:12344 to accept Throws from other machines",
     )
     parser.add_argument(
         "--fail-every", type=_positive, metavar="N",

@@ -4,7 +4,7 @@ How leagueling darts autoscore reports **Throws** to a **Scorekeeper**. See ADR 
 
 ## Request
 
-For every dart that lands, leagueling darts autoscore sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12345/score/{boardid}`; `{boardid}` is replaced by the **Board ID**, and a URL without it is used as is. Only `http://` is supported.
+For every dart that lands, leagueling darts autoscore sends one HTTP POST to the Board's configured URL. The default is `http://localhost:12344/score/{boardid}`; `{boardid}` is replaced by the **Board ID**, and a URL without it is used as is. Only `http://` is supported.
 
 ```http
 POST /score/3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35 HTTP/1.1
@@ -58,5 +58,5 @@ A Throw that isn't delivered within 5 seconds of being detected is logged and dr
 ```sh
 uv run test-scorekeeper --help
 uv run test-scorekeeper --fail-every 3 --delay-ms 200
-curl localhost:12345/score/3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35    # every Throw received for that Board, as JSON
+curl localhost:12344/score/3f2a9c1e-5b7d-4e08-9a61-c4d2e8f07b35    # every Throw received for that Board, as JSON
 ```

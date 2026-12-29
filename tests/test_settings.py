@@ -5,7 +5,7 @@ from leagueling_darts_autoscore.settings import Settings, SettingsError, load, s
 
 def test_defaults():
     s = Settings()
-    assert s.scorekeeper_url == "http://localhost:12345/score/{boardid}"
+    assert s.scorekeeper_url == "http://localhost:12344/score/{boardid}"
     assert s.resolution == (1280, 720)
     assert s.cameras == ("", "", "")
     assert s.compact_recordings is True
@@ -44,6 +44,15 @@ def test_settings_from_before_the_board_id_still_load(tmp_path):
     save(path, settings)
     assert "number" not in path.read_text()
     assert load(path) == settings
+
+
+@pytest.mark.parametrize("placeholder", ["{boardnumber}", "{boardid}"])
+def test_the_old_default_scorekeeper_url_becomes_the_new_one(tmp_path, placeholder):
+    path = tmp_path / "settings.toml"
+    path.write_text(f'[scorekeeper]\nurl = "http://localhost:12345/score/{placeholder}"\n')
+    assert load(path) == Settings()
+    path.write_text('[scorekeeper]\nurl = "http://10.0.0.5:12345/score/{boardid}"\n')  # on another computer
+    assert load(path).scorekeeper_url == "http://10.0.0.5:12345/score/{boardid}"
 
 
 def test_from_dict_fills_in_from_a_base():

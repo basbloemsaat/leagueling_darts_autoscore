@@ -46,12 +46,12 @@ The second is for when a computer is replaced: give the new one the Board ID of 
 If the computer has a firewall, open the web interface's port to the venue network. With ufw:
 
 ```sh
-sudo ufw allow 8080/tcp
+sudo ufw allow 12345/tcp
 ```
 
 ## First use
 
-Open `http://<computer>:8080/` from a phone or laptop on the same network, using the computer's IP address (`hostname -I` shows it) or its local name, such as `board3` or `board3.local`. Other domain names are refused, unless they're the computer's own full hostname, so that a website can't pose as leagueling darts autoscore.
+Open `http://<computer>:12345/` from a phone or laptop on the same network, using the computer's IP address (`hostname -I` shows it) or its local name, such as `board3` or `board3.local`. Other domain names are refused, unless they're the computer's own full hostname, so that a website can't pose as leagueling darts autoscore.
 
 1. **Choose the admin password straight away.** Until one is set, whoever opens the interface first gets to choose it.
 2. Assign the three **cameras**. They're listed by name and the USB port they're plugged into. Check the live images to see which camera is which.
@@ -101,6 +101,15 @@ deploy/install.sh
 ```
 
 A Board that was installed when Boards still had a number gets a Board ID at its next update. The number is no longer used, and `{boardnumber}` in its Scorekeeper URL becomes `{boardid}`.
+
+The web interface used to be on port 8080, and is now on 12345. If the computer has a firewall, open the new port and close the old one:
+
+```sh
+sudo ufw allow 12345/tcp
+sudo ufw delete allow 8080/tcp
+```
+
+The default Scorekeeper URL used to have port 12345, and now has 12344. A Board that still uses that default is switched over by itself. A Scorekeeper on the Board's own computer has to listen on 12344, or any other free port that's in the Scorekeeper URL.
 
 The top of the web interface shows the date and time of the latest commit in the software that's running. After updating, it should be that of `git log -1`.
 

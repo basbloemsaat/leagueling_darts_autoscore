@@ -12,9 +12,9 @@ tar xf ~/Downloads/leagueling_darts_autoscore-board-3f2a9c1e-20261220-213000.tar
 uv run --project <path to leagueling_darts_autoscore> leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings
 ```
 
-Then open <http://localhost:8081/>. Pick a Recording at the top. Recordings unpacked while the tool is running show up when the page is reloaded. Labels are saved as you go, in `labels.json` inside each Recording's directory, so keep that directory together: the Recording and its Labels are one unit from now on.
+Then open <http://localhost:12346/>. Pick a Recording at the top. Recordings unpacked while the tool is running show up when the page is reloaded. Labels are saved as you go, in `labels.json` inside each Recording's directory, so keep that directory together: the Recording and its Labels are one unit from now on.
 
-The tool has no password, so it only listens on this computer. `--listen 0.0.0.0:8081` makes it reachable from the network, for anyone who can reach it.
+The tool has no password, so it only listens on this computer. `--listen 0.0.0.0:12346` makes it reachable from the network, for anyone who can reach it.
 
 Recordings can be [compacted](recording-format.md#compacting) before or after labeling: Labels refer to frames by number, and compacting keeps every frame a Label refers to, without renumbering any.
 

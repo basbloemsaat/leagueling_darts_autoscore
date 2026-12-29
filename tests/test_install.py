@@ -1,13 +1,17 @@
 """``deploy/install.sh``, with stand-ins for everything that would change this computer."""
 
 import os
+import re
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 from conftest import BOARD
+
+from leagueling_darts_autoscore.report import DEFAULT_URL
 
 SCRIPT = Path(__file__).parents[1] / "deploy" / "install.sh"
 
@@ -45,6 +49,12 @@ def install(tmp_path):
     run.file = tmp_path / "etc" / "leagueling_darts_autoscore" / "board-id"
     run.log = tmp_path / "log"
     return run
+
+
+def test_the_web_interface_isnt_on_the_default_scorekeepers_port():
+    service = (SCRIPT.parent / "leagueling_darts_autoscore.service").read_text()
+    port = int(re.search(r"--listen 0\.0\.0\.0:(\d+)", service)[1])
+    assert port != urlsplit(DEFAULT_URL).port
 
 
 def test_the_first_time_makes_a_board_id_and_updates_keep_it(install):

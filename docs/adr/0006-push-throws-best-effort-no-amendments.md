@@ -1,6 +1,6 @@
 # Throws are pushed best-effort to the Scorekeeper and never amended
 
-Each **Throw** is sent as an HTTP POST to a configurable per-**Board** URL (default `http://localhost:12345/score/{boardid}`). Failed calls are retried in order for about 5 seconds, then logged and dropped; each Throw carries a timestamp and a per-Board sequence number so the **Scorekeeper** can detect gaps and duplicates. Once reported, a Throw is never retracted or amended. A score that arrives late is likely credited to the wrong player, which is worse than a visible gap. Corrections live entirely in the Scorekeeper because the league system is homegrown and we can't change it to support a two-way protocol.
+Each **Throw** is sent as an HTTP POST to a configurable per-**Board** URL (default `http://localhost:12344/score/{boardid}`). Failed calls are retried in order for about 5 seconds, then logged and dropped; each Throw carries a timestamp and a per-Board sequence number so the **Scorekeeper** can detect gaps and duplicates. Once reported, a Throw is never retracted or amended. A score that arrives late is likely credited to the wrong player, which is worse than a visible gap. Corrections live entirely in the Scorekeeper because the league system is homegrown and we can't change it to support a two-way protocol.
 
 ## Considered Options
 

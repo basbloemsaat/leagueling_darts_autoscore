@@ -35,7 +35,7 @@ def now():
 
 
 def test_fills_in_the_board_id():
-    assert ReporterConfig(BOARD).resolved_url() == f"http://localhost:12345/score/{BOARD}"
+    assert ReporterConfig(BOARD).resolved_url() == f"http://localhost:12344/score/{BOARD}"
     config = ReporterConfig(BOARD, url="http://league.local/api/boards/{boardid}/throws?v=1")
     assert config.resolved_url() == f"http://league.local/api/boards/{BOARD}/throws?v=1"
 

@@ -178,7 +178,7 @@ def test_other_sites_cannot_change_labels(client):
     headers = {"Origin": "http://evil.example"}
     change = {"before": 3, "after": 4, "kind": "none"}
     assert client.json("PUT", "/api/recordings/board3-a/changes", change, headers=headers)[0] == 403
-    rebinding = {"Host": "evil.example:8081"}
+    rebinding = {"Host": "evil.example:12346"}
     assert client.json("GET", "/api/recordings", headers=rebinding)[0] == 403
 
 

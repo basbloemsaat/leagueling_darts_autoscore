@@ -45,8 +45,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="where settings, the admin password and Recordings are kept (default: %(default)s)",
     )
     run.add_argument(
-        "--listen", type=listen_address, default=("0.0.0.0", 8080), metavar="HOST:PORT",
-        help="address for the web interface (default: 0.0.0.0:8080, reachable from the venue network)",
+        "--listen", type=listen_address, default=("0.0.0.0", 12345), metavar="HOST:PORT",
+        help="address for the web interface (default: 0.0.0.0:12345, reachable from the venue network)",
     )
     run.add_argument(
         "--board-id-file", type=Path, metavar="FILE",
@@ -64,8 +64,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     label = commands.add_parser("label", help="label the Throws in Recordings, in a local web page")
     label.add_argument("path", type=Path, help="a Recording's directory, or a directory of Recordings")
     label.add_argument(
-        "--listen", type=listen_address, default=("127.0.0.1", 8081), metavar="HOST:PORT",
-        help="address for the labeling page (default: 127.0.0.1:8081, only this computer; "
+        "--listen", type=listen_address, default=("127.0.0.1", 12346), metavar="HOST:PORT",
+        help="address for the labeling page (default: 127.0.0.1:12346, only this computer; "
              "there's no password, so anyone who can reach it can change the Labels)",
     )
     label.add_argument("--summary", action="store_true", help="print how far labeling has got, and exit")

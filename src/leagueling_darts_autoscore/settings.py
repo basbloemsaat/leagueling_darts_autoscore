@@ -3,7 +3,7 @@
 See ADR 0009. The file looks like this::
 
     [scorekeeper]
-    url = "http://localhost:12345/score/{boardid}"
+    url = "http://localhost:12344/score/{boardid}"
 
     [cameras]
     resolution = "1280x720"
@@ -204,13 +204,19 @@ def load(path: Path) -> Settings:
         raise SettingsError(f"{path}: {e}") from None
 
 
+_OLD_DEFAULT_URL = "http://localhost:12345/score/{boardid}"
+
+
 def _update_old_settings(data: dict[str, Any]) -> None:
     """Settings from before Boards had a Board ID (ADR 0015) have a Board
-    number, which isn't used any more, also not in the Scorekeeper URL."""
+    number, which isn't used any more, also not in the Scorekeeper URL. And
+    the default Scorekeeper URL used to have the port that the web interface
+    has now, so with that one the engine would send Throws to itself."""
     data.pop("board_number", None)
     scorekeeper = data.get("scorekeeper")
     if isinstance(scorekeeper, dict) and isinstance(scorekeeper.get("url"), str):
-        scorekeeper["url"] = scorekeeper["url"].replace("{boardnumber}", BOARD_ID_PLACEHOLDER)
+        url = scorekeeper["url"].replace("{boardnumber}", BOARD_ID_PLACEHOLDER)
+        scorekeeper["url"] = DEFAULT_URL if url == _OLD_DEFAULT_URL else url
 
 
 def save(path: Path, settings: Settings) -> None:

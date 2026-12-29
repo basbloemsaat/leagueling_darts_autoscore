@@ -14,7 +14,7 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 
 ## Roadmap
 
-1. Test Scorekeeper (`POST localhost:12345/score/{boardid}`) and the reporting client
+1. Test Scorekeeper (`POST localhost:12344/score/{boardid}`) and the reporting client
 2. Board geometry: board-plane position → Segment and Bed, with unit tests
 3. Three-camera capture, recording and change detection, with the web interface for configuration and status
 4. Labeling tool; collect the first ~5,000 labeled darts
@@ -28,7 +28,7 @@ See [GLOSSARY.md](GLOSSARY.md) for terminology and [docs/adr/](docs/adr/) for de
 uv run leagueling_darts_autoscore run
 ```
 
-This starts the engine and its web interface on port 8080, reachable from the venue network (`--listen 127.0.0.1:8080` keeps it on the box). Everything is set up from there: the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
+This starts the engine and its web interface on port 12345, reachable from the venue network (`--listen 127.0.0.1:12345` keeps it on the box). Everything is set up from there: the Scorekeeper URL and which camera is which (see [ADR 0009](docs/adr/0009-configured-through-web-interface.md)). Anyone can view the status and live camera images. Changing anything, and downloading Recordings, needs the admin password, which is chosen by the first person to open the interface.
 
 To install leagueling darts autoscore on a Board's computer, so it starts by itself at boot, see [docs/setup.md](docs/setup.md).
 
@@ -41,7 +41,7 @@ leagueling darts autoscore doesn't score darts yet (roadmap step 6). For now it 
 Downloaded Recordings are labeled on your own computer, in a local web page: where each Throw's tip is in every camera, and its true Score.
 
 ```sh
-uv run leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings      # then open http://localhost:8081/
+uv run leagueling_darts_autoscore label ~/leagueling_darts_autoscore-recordings      # then open http://localhost:12346/
 uv run leagueling_darts_autoscore label --summary ~/leagueling_darts_autoscore-recordings
 ```
 
@@ -70,7 +70,7 @@ uvx ruff check
 # Try the engine without cameras: set every camera to "synthetic" in the web
 # interface, or start from a settings file that does.
 mkdir -p /tmp/leagueling_darts_autoscore && printf '[cameras]\ndevices = ["synthetic", "synthetic", "synthetic"]\n' > /tmp/leagueling_darts_autoscore/settings.toml
-uv run leagueling_darts_autoscore run --data-dir /tmp/leagueling_darts_autoscore    # then open http://localhost:8080/
+uv run leagueling_darts_autoscore run --data-dir /tmp/leagueling_darts_autoscore    # then open http://localhost:12345/
 
 # Replay a Recording through change detection, or label it:
 uv run leagueling_darts_autoscore detect /tmp/leagueling_darts_autoscore/recordings/board-3f2a9c1e-20261220-213000
