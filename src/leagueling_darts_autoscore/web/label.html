@@ -20,13 +20,14 @@
            background: var(--card); border-bottom: 1px solid var(--line); }
   header h1 { margin: 0; font-size: 1.1rem; }
   .spacer { flex: 1; }
-  .layout { display: grid; grid-template-columns: 15rem 1fr; min-height: 0; }
+  .layout { display: grid; grid-template-columns: 18rem 1fr; min-height: 0; }
   aside { border-right: 1px solid var(--line); overflow-y: auto; background: var(--card); }
   aside .item { display: flex; gap: .5rem; padding: .25rem .6rem; cursor: pointer; border-bottom: 1px solid var(--line);
                 font-variant-numeric: tabular-nums; }
   aside .item:hover { background: var(--bg); }
   aside .item.current { background: var(--sel); }
   aside .item .t { color: var(--muted); width: 4.2rem; flex: none; }
+  aside .item .f { color: var(--muted); min-width: 2.6rem; flex: none; text-align: right; }
   aside .filter { position: sticky; top: 0; background: var(--card); padding: .4rem .6rem; border-bottom: 1px solid var(--line); }
   main { overflow-y: auto; padding: .75rem 1rem; display: grid; gap: .6rem; align-content: start; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; }
@@ -60,14 +61,16 @@
   <h1>leagueling darts autoscore labeling</h1>
   <select id="recording"></select>
   <span id="progress" class="small"></span>
-  <label class="small"><input type="checkbox" id="complete"> every Throw in this Recording is labeled</label>
+  <button id="complete" disabled>Mark as done</button>
+  <span id="complete-hint" class="small muted"></span>
   <span class="spacer"></span>
   <span id="error" class="error small"></span>
   <button id="help-button">Help</button>
 </header>
 <div class="layout">
   <aside>
-    <div class="filter small"><label><input type="checkbox" id="todo-only"> only what's still to do</label></div>
+    <div class="filter small"><label><input type="checkbox" id="todo-only"> only what's still to do</label>
+      <div class="muted">time, frame, what it was</div></div>
     <div id="items"></div>
   </aside>
   <main>
@@ -89,7 +92,7 @@
         The circle at the cursor is as wide as a dart's point, seen from that camera: fit it around the point where it enters
         the board. Its far side is hidden behind the point. Without a Calibration there's only a cross.
         Dashed circles show where the cameras together put the tip. ⚠ marks a dart that the cameras put more than 4 mm apart:
-        a tip is misplaced, or a Calibration is off. Grey circles are darts that were already in the board.</p>
+        a tip is misplaced, or a Calibration is off. You can mark a Recording as done with ⚠ in it. Grey circles are darts that were already in the board.</p>
     </div>
 
     <div class="bar" id="change-bar">
@@ -332,7 +335,8 @@ function renderList() {
   state.items.forEach((item, i) => {
     if (todoOnly && !isTodo(item) && i !== current) return;
     rows.push(el("div", { class: `item${i === current ? " current" : ""}`, "data-index": i, onclick: () => select(i) },
-      el("span", { class: "t" }, frameTime(item.after)), ...itemSummary(item),
+      el("span", { class: "t" }, frameTime(item.after)),
+      el("span", { class: "f", title: `frame ${item.after}, just after the change` }, item.after), ...itemSummary(item),
       item.detected ? null : el("span", { class: "muted small", title: "added by hand" }, " ✎")));
   });
   if (!state.items.length) rows.push(el("div", { class: "item muted" }, "The engine detected no changes. Add any it missed."));
@@ -344,9 +348,22 @@ function renderList() {
   $("#progress").textContent = `${p.throws} Throws labeled` + (p.unfinished ? `, ${p.unfinished} unfinished` : "") +
     (p.to_review ? `, ${p.to_review} changes to review` : ", every detected change reviewed") +
     (apart ? `, ${apart} ⚠ cameras disagree` : "");
-  $("#complete").checked = state.complete;
+  renderComplete();
   const option = [...$("#recording").options].find(o => o.value === rec.name);
   if (option) option.textContent = recordingText(rec.name, p);
+}
+
+function stillToDo() { return state.progress.to_review + state.progress.unfinished; }
+
+function renderComplete() {
+  const button = $("#complete"), ready = !stillToDo();
+  button.disabled = false;
+  button.textContent = state.complete ? "✓ Done" : "Mark as done";
+  button.classList.toggle("primary", ready && !state.complete);
+  button.title = state.complete ? "Every Throw in this Recording is labeled. Click to undo."
+    : "Every Throw in this Recording is labeled, including any the engine missed";
+  $("#complete-hint").textContent = ready && !state.complete
+    ? "Nothing left to review. If the engine missed no Throws, mark it as done." : "";
 }
 
 function currentItem() { return current >= 0 ? state.items[current] : null; }
@@ -1209,13 +1226,11 @@ function updateNewChange() {
 
 $("#recording").addEventListener("change", (e) => openRecording(e.target.value).catch(showError));
 $("#todo-only").addEventListener("change", renderList);
-$("#complete").addEventListener("change", async (e) => {
-  if (e.target.checked && state.progress.to_review + state.progress.unfinished > 0 &&
-      !confirm("Some changes are still to do. Mark the Recording as fully labeled anyway?")) {
-    e.target.checked = false;
-    return;
-  }
-  try { state = await api("PUT", `${base()}/complete`, { complete: e.target.checked }); render(); }
+$("#complete").addEventListener("click", async () => {
+  await saving;  // what was just labeled counts too
+  const complete = !state.complete;
+  if (complete && stillToDo() && !confirm("Some changes are still to do. Mark the Recording as done anyway?")) return;
+  try { state = await api("PUT", `${base()}/complete`, { complete }); showError(null); render(); }
   catch (err) { showError(err); }
 });
 $("#help-button").addEventListener("click", () => { $("#help").hidden = !$("#help").hidden; });

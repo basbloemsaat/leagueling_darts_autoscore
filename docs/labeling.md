@@ -42,7 +42,7 @@ A Calibration applies from its frame until the next Calibration of that camera, 
 
 ## Labeling a change
 
-The list on the left has every change the engine detected while recording. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can place a tip in either. **Space** shows the frame from before.
+The list on the left has every change the engine detected while recording, with its time and the number of the frame just after it. Each one shows the frame after the change, zoomed in on what changed, with the new dart tinted. The cameras are shown in two rows, by default the difference on top and the plain image below; choose what each row shows with the buttons above them. Both rows zoom and pan together, and you can place a tip in either. **Space** shows the frame from before.
 
 - **A Throw:** in each camera, put the circle where the point of the new dart enters the board, and click. See [below](#where-the-point-enters-the-board). If a camera can't see it, because another dart is in the way or it's out of view, right-click in that camera. Once one camera has a tip, the tool suggests the Score and draws a dashed circle where the tip should be in the other cameras. Check the Score yourself, then press **Confirm** (or **Enter**) to take it and move to the next change that is still to do. Type a different Score first if the suggestion is wrong.
 - **⚠ Cameras disagree:** the tips you clicked put the dart in places more than 4 mm apart on the board, half the width of a treble. A circle isn't where the point enters the board, or a Calibration is off. If one camera stands out, the tool names it. The list on the left marks these Throws too, so you can come back to them. If most Throws have the mark, check the Calibrations first.
@@ -72,7 +72,7 @@ What's stored is the middle of the circle. If the circle can't be made to fit, o
 
 For training, a camera's image is only used once every dart in the board is labeled in it, counting from the last Takeout, so label every change from a Takeout onwards (see [model.md](model.md#what-goes-into-a-dataset)).
 
-When you have been through the whole Recording, including any Throws the engine missed, tick **every Throw in this Recording is labeled**. Only Recordings marked like that can be used to measure how many Throws the engine misses.
+When you have been through the whole Recording, including any Throws the engine missed, press **Mark as done** at the top. The button lights up once nothing is left to review, and pressing it again undoes it. ⚠ marks don't stop you. Only Recordings marked like that can be used to measure how many Throws the engine misses.
 
 ## labels.json
 
