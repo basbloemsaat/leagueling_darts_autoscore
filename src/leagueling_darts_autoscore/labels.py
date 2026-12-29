@@ -33,6 +33,7 @@ import cv2
 from leagueling_darts_autoscore._parsing import is_int
 from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS, Calibration, CalibrationError, Pixel
 from leagueling_darts_autoscore.change import ChangeKind
+from leagueling_darts_autoscore.colours import find_board
 from leagueling_darts_autoscore.geometry import POINT_DIAMETER, Position, score_at
 from leagueling_darts_autoscore.recording import CHANGES, FRAMES, RecordingError, frame_path, list_recordings, read_info
 from leagueling_darts_autoscore.score import Bed, Score, ScoreError
@@ -487,6 +488,29 @@ class RecordingLabels:
                 raise LabelError(str(e)) from None
             calibration = _move_accepted(calibration, fitted)
         self._update(lambda labels: labels.with_calibration(slot, calibration))
+
+    def find_calibration(self, slot: int, frame: int, twenty: Pixel) -> None:
+        """Calibrates camera ``slot`` at ``frame`` by the board's colours (see
+        ``leagueling_darts_autoscore.colours``), given that the 20 is at pixel ``twenty``.
+        Its Calibration points count as placed, so they can be corrected like any others."""
+        self._check_slot(slot)
+        image = cv2.imread(str(frame_path(self.directory, slot, frame))) if self._frame(frame).present[slot] else None
+        if image is None:
+            raise LabelError(f"camera {slot + 1} has no image at frame {frame}")
+        height, width = image.shape[:2]
+        try:
+            calibration = find_board(image).with_twenty_at(twenty)
+        except CalibrationError as e:
+            raise LabelError(str(e)) from None
+        points = []
+        for position in CALIBRATION_POINTS:
+            pixel = calibration.to_image(position)
+            seen = pixel is not None and 0 <= pixel[0] <= width and 0 <= pixel[1] <= height
+            points.append([round(pixel[0], 1), round(pixel[1], 1)] if seen else None)
+        with self._lock:
+            earlier = next((c for c in self._labels.calibrations[slot] if c.frame == frame), None)
+        bull = None if earlier is None or earlier.bull is None else list(earlier.bull)
+        self.put_calibration(slot, {"frame": frame, "points": points, "bull": bull})
 
     def delete_calibration(self, slot: int, frame: int) -> None:
         self._check_slot(slot)

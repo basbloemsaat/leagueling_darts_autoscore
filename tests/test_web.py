@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 import pytest
 from conftest import wait_for, write_recording
+from drawn_board import camera, draw
 
 from leagueling_darts_autoscore.web import auth, base
 from leagueling_darts_autoscore.web import server as web
@@ -243,7 +244,6 @@ def test_calibration(client, engine):
     assert data["source"] == "manual" and data["size"] == [640, 480] and len(data["matrix"]) == 3
     status, data = client.json("GET", "/api/status")
     assert data["cameras"][0]["calibration"]["current"]["source"] == "manual"
-    assert data["calibration"]["model_problem"] == "there's no keypoint model"
 
     status, data = client.json("PUT", "/api/cameras/1/calibration", {"points": points[:10] + [None] * 10})
     assert status == 400 and "at least 4" in data["error"]
@@ -259,7 +259,27 @@ def test_calibration(client, engine):
     assert engine.calibration(0) is None
 
     status, data = client.json("POST", "/api/calibration")
-    assert status == 409 and "no keypoint model" in data["error"]
+    assert status == 202 and data == {"calibrating": True}
+
+
+def test_clicking_the_20(client, engine):
+    true = camera()
+    path = "/api/cameras/1/twenty"
+    body = {"point": list(true.to_image((0, 134)))}
+    assert client.json("PUT", path, body)[0] == 401
+    client.admin()
+    wait_for(lambda: engine.latest_frame(0))
+    engine.fake_cameras.by_device("cam-a").image = draw(true)
+    status, data = client.json("PUT", path, body)
+    assert status == 200 and data["method"] == "colours" and data["size"] == [1280, 720]
+    status, data = client.json("GET", "/api/status")
+    assert data["cameras"][0]["calibration"]["twenty_known"]
+
+    status, data = client.json("PUT", path, {"point": list(true.to_image((41, 127)))})  # that's 1
+    assert status == 400 and "black Segment" in data["error"]
+    assert client.json("PUT", path, {})[0] == 400
+    assert client.json("PUT", path, {"point": [1, "x"]})[0] == 400
+    assert client.json("PUT", "/api/cameras/3/twenty", body)[0] == 409
 
 
 def test_adjusting_a_camera(client, engine):

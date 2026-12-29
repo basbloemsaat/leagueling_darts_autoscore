@@ -10,6 +10,8 @@ directory, together with their Labels.
     PUT    /api/recordings/{name}/changes                      label a change, replacing any label for its frames
     DELETE /api/recordings/{name}/changes/{before}-{after}     forget a change's label
     PUT    /api/recordings/{name}/calibrations/{camera}        {"frame": 17, "points": [[x, y], null, ...]}
+    POST   /api/recordings/{name}/calibrations/{camera}/find   {"frame": 17, "twenty": [x, y]}: by the board's colours,
+                                                               given where the 20 is
     DELETE /api/recordings/{name}/calibrations/{camera}/{frame}
     GET    /api/recordings/{name}/locate?frame=&camera=&x=&y=  what a tip at that pixel would be
     GET    /api/recordings/{name}/frames/{frame}/{camera}.jpg  a recorded image
@@ -54,6 +56,7 @@ ROUTES: list[Route] = [
     ("PUT", re.compile(_NAME + r"/changes"), "route_put_change", False),
     ("DELETE", re.compile(_NAME + r"/changes/(\d+)-(\d+)"), "route_delete_change", False),
     ("PUT", re.compile(_NAME + r"/calibrations/(\d+)"), "route_put_calibration", False),
+    ("POST", re.compile(_NAME + r"/calibrations/(\d+)/find"), "route_find_calibration", False),
     ("DELETE", re.compile(_NAME + r"/calibrations/(\d+)/(\d+)"), "route_delete_calibration", False),
     ("GET", re.compile(_NAME + r"/locate"), "route_locate", False),
     ("GET", re.compile(_NAME + r"/frames/(\d+)/(\d+)\.jpg"), "route_frame", False),
@@ -115,6 +118,16 @@ class LabelHandler(BaseHandler):
     def route_put_calibration(self, name: str, camera: str) -> None:
         recording = self.server.recording(name)
         recording.put_calibration(int(camera) - 1, self._json_body())
+        self._send_json(recording.state())
+
+    def route_find_calibration(self, name: str, camera: str) -> None:
+        recording = self.server.recording(name)
+        body = self._json_body_dict()
+        twenty = body.get("twenty")
+        if not (isinstance(twenty, list) and len(twenty) == 2 and all(
+                isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) for v in twenty)):
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "twenty must be [x, y]")
+        recording.find_calibration(int(camera) - 1, body.get("frame"), (float(twenty[0]), float(twenty[1])))
         self._send_json(recording.state())
 
     def route_delete_calibration(self, name: str, camera: str, frame: str) -> None:

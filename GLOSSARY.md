@@ -13,7 +13,7 @@ The stable number that identifies a **Board** within a venue, and that accompani
 _Avoid_: Board ID, board name
 
 **Calibration**:
-The mapping from one camera's image onto the face of the **Board**, derived from **Calibration points**.
+The mapping from one camera's image onto the face of the **Board**, derived from the board's colours or from **Calibration points**.
 _Avoid_: Setup, alignment
 
 **Calibration point**:

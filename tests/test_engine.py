@@ -9,6 +9,7 @@ from datetime import datetime
 import cv2
 import pytest
 from conftest import wait_for, write_recording
+from drawn_board import camera, draw
 from test_calibration import seen
 from test_calibrator import FakeModel
 from test_change import with_dart, with_hand
@@ -18,8 +19,11 @@ from leagueling_darts_autoscore import engine as engine_module
 from leagueling_darts_autoscore.calibration import CalibrationError
 from leagueling_darts_autoscore.change import ChangeKind
 from leagueling_darts_autoscore.engine import EngineError, NotFound
+from leagueling_darts_autoscore.geometry import position_of
 from leagueling_darts_autoscore.recording import Recorder, RecordingError, read_frames
+from leagueling_darts_autoscore.score import Bed, Score
 from leagueling_darts_autoscore.settings import Settings, SettingsError, load
+from leagueling_darts_autoscore.training import calibration_error
 
 
 def show(engine, transform):
@@ -264,7 +268,7 @@ def test_cameras_are_calibrated_automatically_when_they_start(calibrating_engine
     assert status["calibration"] == {"automatic": True, "model": "fake.onnx", "model_problem": None, "busy": False}
     current = status["cameras"][0]["calibration"]["current"]
     assert current["source"] == "automatic" and current["size"] == [640, 480] and current["device"] == "cam-a"
-    assert status["cameras"][2]["calibration"] == {"current": None, "failed": None}
+    assert status["cameras"][2]["calibration"] == {"current": None, "failed": None, "twenty_known": False}
 
 
 def test_cameras_are_calibrated_again_after_a_takeout(calibrating_engine):
@@ -320,12 +324,22 @@ def test_a_camera_that_is_replaced_is_calibrated_afresh(calibrating_engine):
     assert engine.calibration(1) is None
 
 
-def test_without_a_keypoint_model_calibration_is_by_hand_only(engine):
-    status = engine.status()
-    assert status["calibration"]["model_problem"] == "there's no keypoint model"
-    with pytest.raises(EngineError, match="no keypoint model"):
-        engine.calibrate_now()
+def test_calibrating_by_colours_without_a_keypoint_model(engine):
+    true = camera()
+    twenty = true.to_image(position_of(Score(20, Bed.OUTER_SINGLE)))
+    assert engine.status()["calibration"]["model_problem"] is None
     wait_for(lambda: engine.latest_frame(0))
+    with pytest.raises(CalibrationError, match="weren't found"):
+        engine.calibrate_with_twenty(0, twenty)
+    with pytest.raises(EngineError, match="no image"):
+        engine.calibrate_with_twenty(2, twenty)
+
+    engine.fake_cameras.by_device("cam-a").image = draw(true)
+    first = engine.calibrate_with_twenty(0, twenty)
+    assert calibration_error(true, first.calibration) < 0.5
+    engine.calibrate_now()
+    current = wait_for(lambda: (now := engine.calibration(0)) is not first and now)
+    assert calibration_error(true, current.calibration) < 0.5
     assert engine.calibrate_by_hand(0, HALF).source == "manual"
 
 

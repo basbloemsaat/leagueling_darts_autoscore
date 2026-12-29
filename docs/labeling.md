@@ -26,9 +26,15 @@ uv run leagueling_darts_autoscore label --summary ~/leagueling_darts_autoscore-r
 
 ## Calibrating
 
-Do this first: it's what makes labeling fast. Choose **Calibrate**, pick a frame with as few darts in the board as possible, and in each camera click where four wires meet the outside of the double ring, in the order the tool asks (20/1, 6/10, 3/19, 11/14: a quarter turn apart). The tool then proposes the other sixteen Calibration points, drawn hollow, and the board's lines over the image.
+Do this first: it's what makes labeling fast. Choose **Calibrate**, pick a frame with as few darts in the board as possible, and in each camera click the 20: the black Segment or its number. The tool finds the board by its colours (see [ADR 0014](adr/0014-calibrate-by-the-boards-colours.md)), corrects for the lens, and draws the board's lines and all twenty Calibration points over the image. Check that the lines follow the wires and that the green **20** is on the 20. Then click the middle of the bull. That's a check: the Calibration isn't fitted to it, and if it puts the bull more than 2 mm from where you clicked, the tool says so. If a point is off, zoom in (scroll) and drag it to its real spot. **Find by colours** starts again from the colours.
 
-Next it asks for the middle of the bull. That's a check: the Calibration isn't fitted to it, and if it puts the bull more than 2 mm from where you clicked, the tool says so. Then zoom in (scroll) and click or drag at least four more points onto their real spots. From eight placed points on, the tool also corrects for the lens, which bends the image a little, and with fewer it can't tell that from small errors in placing them. **Accept** the rest once the lines fit. Accepted points don't count as placed: they stay where the placed ones put them, and move along when you correct those. Right-click a point that can't be seen. A point drawn red is more than 3 pixels from where the others put it, so it was probably placed wrongly.
+**Recordings calibrated by hand from only four clicks**, before the tool could do this, can be several mm off in the middle of the board. Calibrate them again before training on them or measuring with them.
+
+### By hand
+
+If the board isn't found, because of darts or a person in front of it or because its colours are worn, try another frame first. Otherwise press **Place by hand**, and in each camera click where four wires meet the outside of the double ring, in the order the tool asks (20/1, 6/10, 3/19, 11/14: a quarter turn apart). The tool then proposes the other sixteen Calibration points, drawn hollow, and the board's lines over the image.
+
+Next it asks for the middle of the bull, as a check. Then zoom in (scroll) and click or drag at least four more points onto their real spots. From eight placed points on, the tool also corrects for the lens, which bends the image a little, and with fewer it can't tell that from small errors in placing them. **Accept** the rest once the lines fit. Accepted points don't count as placed: they stay where the placed ones put them, and move along when you correct those. Right-click a point that can't be seen. A point drawn red is more than 3 pixels from where the others put it, so it was probably placed wrongly.
 
 If the bull is still off with eight or more points placed, one or more of them is wrong. In Labels made before the tool kept track of accepted points, all of them count as placed: use **Clear** and calibrate again if the bull is off.
 

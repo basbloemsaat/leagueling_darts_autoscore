@@ -71,8 +71,8 @@ class Settings:
     record_automatically: bool = True
     """Start recording when the engine starts, without anyone asking for it."""
     calibrate_automatically: bool = True
-    """Calibrate the cameras with the keypoint model (see ``leagueling_darts_autoscore.calibrator``);
-    if not, only by hand."""
+    """Calibrate the cameras by themselves (see ``leagueling_darts_autoscore.calibrator``); if not,
+    only when someone clicks the 20 or the Calibration points."""
     adjustments: Mapping[str, Mapping[str, int]] = field(default_factory=dict)
     """Per camera device, what's fixed at which value (see
     ``leagueling_darts_autoscore.controls``). The rest is left to the camera."""

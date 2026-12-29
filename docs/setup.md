@@ -47,9 +47,19 @@ Open `http://<computer>:8080/` from a phone or laptop on the same network, using
 5. **Adjust the image** of each camera, with the lighting as it is during play and nobody in front of the board. Webcams keep adjusting exposure, white balance and focus by themselves, which makes the image change when nothing on the board did, and makes the cameras look different from each other. Under each camera, press **Adjust image**, wait until the image looks right, and press **Keep as it is now**. Then correct what's needed: the wires and a dart's point should be sharp, white areas shouldn't be washed out, and white should look the same in every camera. A shorter exposure with more light is better than a longer one, and one close to 100 ms leaves a camera too little time for 10 frames per second. What can be adjusted depends on the camera. Do this before making Recordings: cameras can't be adjusted while recording.
 6. Set the **Scorekeeper URL** if the Scorekeeper isn't on this computer. `{boardnumber}` in the URL is replaced by the Board number.
 7. Leave **Start recording automatically** on to collect footage without anyone looking after the Board: recording then starts whenever the computer is switched on. It doesn't start by itself while you're setting up, because cameras can't be changed or adjusted while recording. So when you're done, press **Start recording**, or restart the computer. If you want to change the cameras later, press **Stop recording** first; it then stays off until you start it, or until the next restart. Leave **Compact Recordings** on, too, unless you need every recorded frame.
-8. Check each camera's **Calibration**: the green lines over its image should follow the board's wires and rings. With a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), the cameras calibrate themselves; press **Calibrate now** after moving a camera. Without one, or if the lines are off, use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off if you want to keep that.
+8. **Calibrate** the cameras: take the darts out of the board, press **Click the 20** under each camera, and click the black Segment 20 or its number in the image. Then check that the green lines follow the board's wires and rings, and that the green **20** is on the 20.
 
 Settings take effect straight away, without a restart.
+
+### Calibration
+
+leagueling darts autoscore finds the board by its colours: the red and green rings, and the black and cream Segments. What colours can't show is which Segment is 20, which is why you click it. That's needed once per camera. From then on, cameras calibrate themselves when they start, after every Takeout, and after the lighting changes or a camera moves; **Calibrate now** does it straight away.
+
+- **The green lines are right, but the green 20 is on another Segment:** press **Click the 20** again. Do this too after mounting a camera differently. A camera that was only nudged doesn't need it.
+- **The board isn't found:** make sure there's nobody in front of it, and that the image isn't too dark, washed out or tinted (**Adjust image**). The rings have to look clearly red and green.
+- **It still isn't found, or the lines are off:** use **Calibrate by hand** under the camera, and switch **Calibrate the cameras automatically** off in the settings to keep that.
+
+If there's a keypoint model on the computer (see [model.md](model.md#putting-a-model-on-a-board)), it says which Segment is 20 until you've clicked it, and calibrates a camera when the colours can't be made out.
 
 ## Day to day
 

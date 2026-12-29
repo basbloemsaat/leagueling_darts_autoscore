@@ -421,9 +421,6 @@ class Engine:
         """Calibrates every camera automatically, at the next moment the board is still."""
         if not self.settings.calibrate_automatically:
             raise EngineError("automatic Calibration is switched off in the settings")
-        if not self._calibrator.can_calibrate:
-            problem = self._calibrator.status()["model_problem"]
-            raise EngineError(f"can't calibrate automatically: {problem}")
         self._calibrator.need(range(CAMERA_SLOTS))
 
     def calibrate_by_hand(self, slot: int, points: list[Pixel | None]) -> CameraCalibration:
@@ -434,6 +431,14 @@ class Engine:
             raise EngineError(f"camera {slot + 1} has no image to calibrate")
         height, width = frame.image.shape[:2]
         return self._calibrator.set_manual(slot, points, self.settings.cameras[slot], (width, height))
+
+    def calibrate_with_twenty(self, slot: int, pixel: Pixel) -> CameraCalibration:
+        """Calibrates camera ``slot`` (0-based) by the board's colours, now that a
+        person clicked the 20 in its latest image. Raises CalibrationError if it can't be done."""
+        frame = self.latest_frame(slot)
+        if frame is None:
+            raise EngineError(f"camera {slot + 1} has no image to calibrate")
+        return self._calibrator.set_twenty(slot, pixel, frame.image, self.settings.cameras[slot])
 
     def forget_calibration(self, slot: int) -> None:
         self._calibrator.forget(slot)

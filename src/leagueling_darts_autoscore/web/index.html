@@ -63,6 +63,8 @@
   details summary { cursor: pointer; }
   .preview svg.board { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .preview svg.board path { fill: none; stroke: rgba(80, 255, 120, .7); vector-effect: non-scaling-stroke; stroke-width: 1; }
+  .preview svg.board text { fill: rgb(80, 255, 120); stroke: rgba(0, 0, 0, .7); stroke-width: 6px; paint-order: stroke;
+    font-weight: 700; text-anchor: middle; dominant-baseline: central; }
   .section-head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; margin-bottom: .75rem; }
   .section-head h2 { margin: 0; font-size: 1.05rem; }
   .camera .actions { margin-top: .25rem; }
@@ -81,6 +83,8 @@
   @media (max-width: 600px) { .adjustment { grid-template-columns: 1fr 6rem 2rem; }
     .adjustment > :first-child { grid-column: 1 / 4; grid-row: 1; } .adjustment .check { grid-column: 2 / 4; grid-row: 1; } }
   #calibrate-view canvas { display: block; cursor: crosshair; }
+  #twenty-image { display: block; width: 100%; background: #000; border-radius: 4px; cursor: crosshair; }
+  #twenty-image.busy { opacity: .5; cursor: progress; }
 </style>
 </head>
 <body>
@@ -101,6 +105,19 @@
     <div class="cameras" id="cameras"></div>
     <p class="error" id="calibration-error"></p>
   </section>
+
+  <dialog id="twenty-dialog">
+    <h2 id="twenty-title"></h2>
+    <p class="small">Click the 20: anywhere on that black Segment, or on its number. The camera is then calibrated by the
+      board's colours. Do it with no darts in the board and nobody in front of it. It's needed once, and again if the
+      camera is mounted differently.</p>
+    <img id="twenty-image" alt="">
+    <div class="row" style="margin-top: .5rem">
+      <button type="button" class="secondary" id="twenty-refresh">New image</button>
+      <button type="button" class="secondary" id="twenty-cancel">Cancel</button>
+      <span class="error" id="twenty-error"></span>
+    </div>
+  </dialog>
 
   <dialog id="calibrate-dialog">
     <h2 id="calibrate-title"></h2>
@@ -276,6 +293,7 @@ function buildCameras(count) {
       board: document.createElementNS(SVG, "svg"),
       title: el("h3", {}, `Camera ${slot}`), info: el("div", { class: "small muted" }),
       calibration: el("div", { class: "small" }),
+      twentyButton: el("button", { class: "secondary", onclick: () => openTwenty(slot - 1) }, "Click the 20"),
       handButton: el("button", { class: "secondary", onclick: () => openCalibration(slot - 1) }, "Calibrate by hand"),
       adjustButton: el("button", { class: "secondary", onclick: () => openAdjust(slot - 1) }, "Adjust image"),
       forgetButton: el("button", { class: "danger", onclick: () => forgetCalibration(slot - 1) }, "Forget"),
@@ -290,7 +308,7 @@ function buildCameras(count) {
       setTimeout(() => refreshPreview(card), 300);
     });
     img.addEventListener("error", () => { card.loading = false; setTimeout(() => refreshPreview(card), 2000); });
-    const actions = el("fieldset", { class: "admin-only actions" }, el("div", { class: "row" }, card.adjustButton, card.handButton, card.forgetButton));
+    const actions = el("fieldset", { class: "admin-only actions" }, el("div", { class: "row" }, card.adjustButton, card.twentyButton, card.handButton, card.forgetButton));
     container.append(el("div", { class: "camera" }, card.title, preview, card.info, card.calibration, actions));
     cameraCards.push(card);
   }
@@ -401,7 +419,7 @@ function ago(iso) {
 }
 
 function renderCalibration(card, camera) {
-  const { current, failed } = camera.calibration;
+  const { current, failed, twenty_known: twentyKnown } = camera.calibration;
   const key = current ? current.time : "";
   if (card.drawn !== key) {
     card.drawn = key;
@@ -411,13 +429,24 @@ function renderCalibration(card, camera) {
       const path = document.createElementNS(SVG, "path");
       path.setAttribute("d", svgPath(boardLines(current)));
       card.board.append(path);
+      // The lines look the same if the board is turned by two Segments, so show which one is 20.
+      const at = project(current, [0, 134]);
+      if (at) {
+        const label = document.createElementNS(SVG, "text");
+        label.setAttribute("x", at[0]);
+        label.setAttribute("y", at[1]);
+        label.setAttribute("font-size", current.size[0] / 28);
+        label.textContent = "20";
+        card.board.append(label);
+      }
     }
   }
   const parts = [];
   if (current) {
     const used = current.used.filter(Boolean).length;
-    parts.push(el("span", { class: "ok" }, `Calibrated ${current.source === "manual" ? "by hand" : "automatically"} ` +
-      `${ago(current.time)}`), el("span", { class: "muted" }, `, ${used} points, ${current.residual} px off`));
+    const how = { hand: "by hand", colours: "by the board's colours", model: "by the model" }[current.method];
+    parts.push(el("span", { class: "ok" }, `Calibrated ${how} ${ago(current.time)}`),
+      el("span", { class: "muted" }, (current.method === "colours" ? "" : `, ${used} points`) + `, ${current.residual} px off`));
   } else if (camera.state !== "unassigned") {
     parts.push(el("span", { class: "warn" }, "Not calibrated"));
   }
@@ -425,7 +454,8 @@ function renderCalibration(card, camera) {
     parts.push(el("br"), el("span", { class: "warn" }, `Automatic Calibration failed ${ago(failed.time)}: ${failed.problem}`));
   }
   card.calibration.replaceChildren(...parts);
-  card.handButton.disabled = !card.running;
+  card.handButton.disabled = card.twentyButton.disabled = !card.running;
+  card.twentyButton.className = twentyKnown || current ? "secondary" : "";  // the next thing to do
   card.forgetButton.hidden = !current;
 }
 
@@ -438,8 +468,47 @@ async function calibrationAction(method, path, body) {
 $("#calibrate-now").addEventListener("click", () => calibrationAction("POST", "/api/calibration"));
 
 function forgetCalibration(slot) {
-  if (confirm(`Forget the Calibration of camera ${slot + 1}?`)) calibrationAction("DELETE", `/api/cameras/${slot + 1}/calibration`);
+  if (confirm(`Forget the Calibration of camera ${slot + 1}, and where its 20 is?`)) calibrationAction("DELETE", `/api/cameras/${slot + 1}/calibration`);
 }
+
+// Calibrating by the board's colours: they don't say which Segment is 20, so click it.
+
+let twenty = null;  // {slot, busy}
+
+function openTwenty(slot) {
+  twenty = { slot, busy: false };
+  $("#twenty-title").textContent = `Where is the 20 in camera ${slot + 1}?`;
+  loadTwenty();
+  $("#twenty-dialog").showModal();
+}
+
+function loadTwenty() {
+  $("#twenty-error").textContent = "";
+  $("#twenty-image").src = `/api/cameras/${twenty.slot + 1}/preview.jpg?t=${Date.now()}`;
+}
+
+$("#twenty-image").addEventListener("error", () => { if (twenty) $("#twenty-error").textContent = "no image from this camera"; });
+$("#twenty-image").addEventListener("click", async (e) => {
+  const image = e.target, clicked = twenty;
+  if (!clicked || clicked.busy || !image.naturalWidth) return;
+  const scale = image.naturalWidth / image.clientWidth;
+  clicked.busy = true;
+  image.classList.add("busy");
+  $("#twenty-error").textContent = "";
+  try {
+    await api("PUT", `/api/cameras/${clicked.slot + 1}/twenty`, { point: [e.offsetX * scale, e.offsetY * scale] });
+    if (twenty === clicked) $("#twenty-dialog").close();
+    await refresh();
+  } catch (error) {
+    if (twenty === clicked) $("#twenty-error").textContent = error.message;
+  } finally {
+    clicked.busy = false;
+    image.classList.remove("busy");
+  }
+});
+$("#twenty-refresh").addEventListener("click", loadTwenty);
+$("#twenty-cancel").addEventListener("click", () => $("#twenty-dialog").close());
+$("#twenty-dialog").addEventListener("close", () => { twenty = null; });
 
 // Calibrating by hand: click four points, then correct any point by clicking
 // it and then where it really is.
@@ -457,7 +526,7 @@ function openCalibration(slot) {
   };
   $("#calibrate-title").textContent = `Calibrate camera ${slot + 1} by hand`;
   $("#calibrate-error").textContent = "";
-  $("#calibrate-note").hidden = !status.calibration.automatic || !!status.calibration.model_problem;
+  $("#calibrate-note").hidden = !status.calibration.automatic;
   image.onload = () => {
     const view = $("#calibrate-view");
     manual.scale = Math.min(1, (view.clientWidth || 800) / image.width);
@@ -708,9 +777,8 @@ function render() {
   renderCameras();
   const cal = status.calibration;
   $("#calibration-state").textContent = !cal.automatic ? "Automatic Calibration is switched off."
-    : cal.model_problem ? `Can't calibrate automatically: ${cal.model_problem}. Calibrate by hand.`
-    : cal.busy ? "Calibrating…" : "";
-  $("#calibrate-now").hidden = !cal.automatic || !!cal.model_problem;
+    : cal.busy ? "Calibrating…" : cal.model_problem ? `The keypoint model can't be used: ${cal.model_problem}.` : "";
+  $("#calibrate-now").hidden = !cal.automatic;
 
   const fps = status.detector.processing_fps;
   $("#detector").textContent = `The board is ${status.detector.state}` +

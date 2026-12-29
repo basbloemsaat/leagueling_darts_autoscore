@@ -1,6 +1,6 @@
 # The keypoint model
 
-The keypoint model finds where dart tips and **Calibration points** are in a camera's image; everything else is geometry (see [ADR 0007](adr/0007-keypoints-plus-geometry-pipeline.md)). It's trained on labeled **Recordings** (see [labeling.md](labeling.md)), on a computer of your own: training needs PyTorch, which never goes onto a Board's computer. The engine uses the model for automatic **Calibration** now, and will use it to find each Throw's tip (roadmap step 6).
+The keypoint model finds where dart tips and **Calibration points** are in a camera's image; everything else is geometry (see [ADR 0007](adr/0007-keypoints-plus-geometry-pipeline.md)). It's trained on labeled **Recordings** (see [labeling.md](labeling.md)), on a computer of your own: training needs PyTorch, which never goes onto a Board's computer. The engine will use the model to find each Throw's tip (roadmap step 6). For now it only helps with automatic **Calibration**, which works without a model too (see [below](#automatic-calibration)).
 
 The model is a YOLO11n pose model, exported to ONNX and run with ONNX Runtime on the CPU (see [ADR 0005](adr/0005-cpu-only-raspberry-pi-5-floor.md)). It knows 21 classes: class 0 is a dart's tip (the middle of the circle where its point enters the board, see [ADR 0013](adr/0013-a-tip-is-a-circle.md)), and class 1 + *i* is Calibration point *i*, numbered as in `labels.json` (point 0 is between 20 and 1). Each object is a square 3% of the image's width, centred on its point, which is also its one keypoint. See [ADR 0011](adr/0011-one-class-per-calibration-point.md) for why.
 
@@ -57,7 +57,7 @@ board7-20261221-200000:
     failed 3x: only 6 of the 11 Calibration points found agree, 8 needed
 ```
 
-A tip counts as found if the model is at least 50% sure of a tip within half a box (1.5% of the image's width) of the labeled one. An automatic Calibration is the one the engine would make from that image. It's compared with the labeled Calibration, with both corrected for the lens, by where the two put spots spread over the scoring area: "off by up to" is the largest distance between them on the board, in mm. A wire is about 1 mm wide, so that is what matters for scoring. The time is what the model takes here, not on a Raspberry Pi.
+A tip counts as found if the model is at least 50% sure of a tip within half a box (1.5% of the image's width) of the labeled one. The automatic Calibration here is the one the engine would make from that image with the model alone, not by the board's colours. It's compared with the labeled Calibration, with both corrected for the lens, by where the two put spots spread over the scoring area: "off by up to" is the largest distance between them on the board, in mm. A wire is about 1 mm wide, so that is what matters for scoring. The time is what the model takes here, not on a Raspberry Pi.
 
 ## Putting a model on a Board
 
@@ -72,12 +72,17 @@ scp ~/leagueling_darts_autoscore-model/keypoints.onnx board3:/tmp/
 ssh board3 'sudo cp /tmp/keypoints.onnx /var/lib/leagueling_darts_autoscore/ && sudo systemctl restart leagueling_darts_autoscore'
 ```
 
-Without a model, the engine runs as before, and cameras can only be calibrated by hand in the web interface.
+Without a model, the engine runs as before, and calibrates by the board's colours only.
 
 ## Automatic Calibration
 
-With a model, the engine calibrates each camera when it starts, after every Takeout (the board is empty then, so no dart hides a Calibration point), after a change of lighting or camera position, and when someone presses **Calibrate now** in the web interface. It runs the model on a still frame, keeps the Calibration points it is at least 50% sure of, and fits a Calibration to those that agree with each other to within about 5 pixels at 1280×720, leaving out the rest. At least 8 must agree. The Calibration also corrects for the lens, which bends the image a little, just as the labeling tool does. If they don't, the camera keeps the Calibration it had, and it's tried again a minute later.
+The engine calibrates each camera when it starts, after every Takeout (the board is empty then, so no dart hides part of it), after a change of lighting or camera position, and when someone presses **Calibrate now** in the web interface. It finds the board in a still frame by its colours (see [setup.md](setup.md#calibration) and [ADR 0014](adr/0014-calibrate-by-the-boards-colours.md)). The model is used in two cases:
 
-Each camera's preview in the web interface shows the board's lines where its Calibration puts them, so anyone can see at a glance whether it's right. If automatic Calibration can't be used, or gets it wrong, an admin can **Calibrate by hand**: click where four wires meet the outside of the double ring, then correct any point the lines show is off. Automatic Calibration replaces that as soon as it succeeds, so switch it off in the settings to keep a Calibration made by hand.
+- **Nobody has clicked the 20 in that camera yet.** Colours don't show which Segment is 20, so the model says so.
+- **The colours can't be made out.** Then the Calibration is fitted to the Calibration points the model finds.
+
+For either, it runs the model on the same frame, keeps the Calibration points it is at least 50% sure of, and fits a Calibration to those that agree with each other to within about 5 pixels at 1280×720, leaving out the rest. At least 8 must agree. The Calibration also corrects for the lens, which bends the image a little, just as the labeling tool does. If that fails too, the camera keeps the Calibration it had, and it's tried again a minute later.
+
+Each camera's preview in the web interface shows the board's lines and the 20 where its Calibration puts them, so anyone can see at a glance whether it's right. If automatic Calibration can't be used, or gets it wrong, an admin can **Calibrate by hand**: click where four wires meet the outside of the double ring, then correct any point the lines show is off. Automatic Calibration replaces that as soon as it succeeds, so switch it off in the settings to keep a Calibration made by hand.
 
 Calibrations are kept in `calibration.json` in the data directory, so they survive a restart. A camera that's replaced, or whose images change size, is calibrated afresh.

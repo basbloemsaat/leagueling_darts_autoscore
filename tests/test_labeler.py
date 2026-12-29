@@ -1,13 +1,16 @@
+import math
 import threading
 
 import cv2
 import numpy as np
 import pytest
 from conftest import write_recording
+from drawn_board import camera, draw
 from test_calibration import VIEW, project, seen
 from test_labels import CHANGES
 from test_web import Client
 
+from leagueling_darts_autoscore.calibration import CALIBRATION_POINTS
 from leagueling_darts_autoscore.cli import main
 from leagueling_darts_autoscore.geometry import position_of
 from leagueling_darts_autoscore.score import Bed, Score
@@ -114,6 +117,35 @@ def test_calibrating_and_locating(client):
     status, labels = client.json("DELETE", name + "/calibrations/1/1")
     assert status == 200 and labels["calibrations"][0] == []
     assert client.json("PUT", name + "/calibrations/4", {"frame": 1, "points": [None] * 20})[0] == 400
+
+
+def test_calibrating_by_colours(client, tmp_path):
+    true = camera()
+    cv2.imwrite(str(tmp_path / "recordings" / "board3-a" / "cam1" / "000002.jpg"), draw(true, wires=1.5))
+    path = "/api/recordings/board3-a/calibrations/1/find"
+    twenty = list(true.to_image(position_of(Score(20, Bed.OUTER_SINGLE))))
+    status, labels = client.json("POST", path, {"frame": 2, "twenty": twenty})
+    assert status == 200
+    [found] = labels["calibrations"][0]
+    assert found["frame"] == 2 and found["accepted"] == [] and found["problem"] is None
+    assert max(math.dist(p, true.to_image(q)) for p, q in zip(found["points"], CALIBRATION_POINTS, strict=True)) < 1
+
+    # The middle of the bull, clicked as a check, stays when it's done again.
+    bull = list(true.to_image((0, 0)))
+    client.json("PUT", "/api/recordings/board3-a/calibrations/1", {**found, "bull": bull})
+    status, labels = client.json("POST", path, {"frame": 2, "twenty": twenty})
+    assert status == 200
+    assert labels["calibrations"][0][0]["bull"] == bull and labels["calibrations"][0][0]["bull_off"] < 0.5
+
+    one = list(true.to_image(position_of(Score(1, Bed.OUTER_SINGLE))))
+    status, data = client.json("POST", path, {"frame": 2, "twenty": one})
+    assert status == 400 and "black Segment" in data["error"]
+    status, data = client.json("POST", path, {"frame": 1, "twenty": twenty})  # no board in this one
+    assert status == 400 and "weren't found" in data["error"]
+    assert client.json("POST", path, {"frame": 2, "twenty": [1, None]})[0] == 400
+    assert client.json("POST", path, {"frame": 99, "twenty": twenty})[0] == 400
+    assert client.json("POST", path.replace("/1/", "/3/"), {"frame": 2, "twenty": twenty})[0] == 400  # no images
+    assert client.json("POST", path.replace("/1/", "/9/"), {"frame": 2, "twenty": twenty})[0] == 400
 
 
 def test_images(client):

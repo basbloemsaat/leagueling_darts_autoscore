@@ -13,6 +13,8 @@ password.
                                             leave to the camera; omitted ones stay as they are (admin)
     PUT    /api/cameras/{slot}/calibration  {"points": [[x, y], null, ...]}, clicked by hand (admin)
     DELETE /api/cameras/{slot}/calibration  forget its Calibration          (admin)
+    PUT    /api/cameras/{slot}/twenty       {"point": [x, y]}: the 20 was clicked there; calibrate by the
+                                            board's colours (admin)
     POST   /api/calibration                 calibrate every camera automatically (admin)
     GET    /api/recordings                  every Recording, and whether it's being compacted
     POST   /api/recordings                  start a Recording         (admin)
@@ -68,6 +70,7 @@ ROUTES: list[Route] = [
     ("PUT", re.compile(r"/api/cameras/(\d+)/adjustments"), "route_put_adjustments", True),
     ("PUT", re.compile(r"/api/cameras/(\d+)/calibration"), "route_put_calibration", True),
     ("DELETE", re.compile(r"/api/cameras/(\d+)/calibration"), "route_delete_calibration", True),
+    ("PUT", re.compile(r"/api/cameras/(\d+)/twenty"), "route_put_twenty", True),
     ("POST", re.compile(r"/api/calibration"), "route_calibrate", True),
     ("GET", re.compile(r"/api/recordings"), "route_get_recordings", False),
     ("POST", re.compile(r"/api/recordings"), "route_start_recording", True),
@@ -170,6 +173,13 @@ class Handler(BaseHandler):
     def route_delete_calibration(self, slot: str) -> None:
         self.server.engine.forget_calibration(_slot(slot))
         self._send(b"", "text/plain", HTTPStatus.NO_CONTENT)
+
+    def route_put_twenty(self, slot: str) -> None:
+        index = _slot(slot)
+        point = _pixel(self._json_body_dict().get("point"))
+        if point is None:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, "point is missing")
+        self._send_json(self.server.engine.calibrate_with_twenty(index, point).to_json())
 
     def route_calibrate(self) -> None:
         self.server.engine.calibrate_now()

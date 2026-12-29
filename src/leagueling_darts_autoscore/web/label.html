@@ -145,8 +145,10 @@
     <div class="bar" id="calibrate-bar" hidden>
       <span class="prompt">Calibration at frame</span>
       <input type="number" id="calibrate-frame" min="1"> <span id="calibrate-time" class="small muted"></span>
-      <span class="small muted">Use a frame with as few darts in the board as possible. Click each point where a wire meets the
-        outside of the double ring, and the middle of the bull as a check. Once four are placed the rest are proposed (hollow).
+      <span class="small muted">Use a frame with as few darts in the board as possible. In each camera, click the 20: the board is
+        then found by its colours. Check that the green lines follow the wires, click the middle of the bull as a check, and
+        drag any point that's off. If the board isn't found, press <b>Place by hand</b> and click each point where a wire meets
+        the outside of the double ring. Once four are placed the rest are proposed (hollow).
         Zoom in and click or drag at least four more onto their real spots, so the lens can be corrected for, then accept
         the rest. Right-click a point to remove it.</span>
       <button id="calibrate-done" class="primary">Done</button>
@@ -183,7 +185,8 @@ const views = ["difference", "after"];  // what each row of cameras shows
 let peek = false;          // Space held: show the frame from before
 let overlay = true;
 // {frame, and per camera: points [[x, y] | null] x 21 (the bull last), proposed (the same),
-//  accepted (a Set: points kept where they were proposed, not placed by hand), removed (a Set)}
+//  accepted (a Set: points kept where they were proposed, not placed by hand), removed (a Set),
+//  byColours (whether the next click is on the 20, to find the board by its colours), finding (busy doing that)}
 let calibrating = null;
 let returnTo = 0;          // where to go back to when adding a missed change is cancelled
 let saving = Promise.resolve();
@@ -606,9 +609,15 @@ function renderCameraHead(camera) {
         (cal.bull_wrong ? ": check the points" : "")));
     }
     if (cal && cal.problem && placed) parts.push(el("span", { class: "small bad" }, cal.problem));
-    if (hasImage(slot, calibrating.frame)) {
+    if (calibrating.finding[slot]) {
+      parts.push(el("span", { class: "small prompt" }, "finding the board…"));
+    } else if (hasImage(slot, calibrating.frame) && calibrating.byColours[slot]) {
+      parts.push(el("span", { class: "small prompt" }, "click the 20"));
+      parts.push(el("button", { class: "small", onclick: () => setByColours(slot, false) }, "Place by hand"));
+    } else if (hasImage(slot, calibrating.frame)) {
       const next = nextPoint(slot);
       parts.push(el("span", { class: "small prompt" }, next == null ? "" : `click ${pointName(next)}`));
+      parts.push(el("button", { class: "small", onclick: () => setByColours(slot, true) }, "Find by colours"));
     }
     if (proposed) parts.push(el("button", { class: "small", onclick: () => acceptProposed(slot) }, `Accept ${proposed} proposed`));
     if (placed || accepted) parts.push(el("button", { class: "small danger", onclick: () => clearCalibration(slot) }, "Clear"));
@@ -797,6 +806,20 @@ function drawBoard(g, camera, calibration, ratio) {
     // Several steps, as a lens bends straight wires.
     path([15.9, 50, 90, 130, 170].map(r => [r * Math.sin(a), r * Math.cos(a)]));
   }
+  const twenty = calibrating && project(calibration, [0, 134]);  // the lines don't show which Segment is 20
+  if (twenty) {
+    const [x, y] = toCanvas(camera, twenty);
+    g.save();
+    g.font = `bold ${16 * ratio}px system-ui`;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.lineWidth = 4 * ratio;
+    g.strokeStyle = "#000";
+    g.strokeText("20", x, y);
+    g.fillStyle = "rgb(80, 255, 120)";
+    g.fillText("20", x, y);
+    g.restore();
+  }
 }
 
 function cross(g, x, y, size, colour, width) {
@@ -917,7 +940,7 @@ function attachPointer(camera) {
   canvas.addEventListener("pointerdown", (e) => {
     if (!camera.image) return;
     canvas.setPointerCapture(e.pointerId);
-    const grabbed = calibrating && e.button === 0 ? nearestPoint(camera, e) : null;
+    const grabbed = calibrating && !calibrating.byColours[camera.slot] && e.button === 0 ? nearestPoint(camera, e) : null;
     down = { x: e.clientX, y: e.clientY, zoom: { ...camera.zoom }, moved: false, button: e.button, grabbed };
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -995,13 +1018,15 @@ async function hover(camera, event) {
 
 function startCalibrating(frame) {
   frame = frame ?? (draft ? draft.before : firstFrame());
-  calibrating = { frame, points: [], proposed: [], accepted: [], removed: [] };
+  calibrating = { frame, points: [], proposed: [], accepted: [], removed: [], byColours: [], finding: [] };
   for (let slot = 0; slot < rec.slots; slot++) {
     const existing = calibrationLabel(slot, frame);
     calibrating.points.push(existing ? clone([...existing.points, existing.bull]) : Array(21).fill(null));
     calibrating.proposed.push(Array(21).fill(null));
     calibrating.accepted.push(new Set(existing ? existing.accepted : []));
     calibrating.removed.push(new Set(existing && existing.matrix ? existing.points.flatMap((p, i) => p ? [] : [i]) : []));
+    calibrating.byColours.push(!existing);
+    calibrating.finding.push(false);
     if (!existing) {
       // Start from the Calibration in use, for the labeler to check.
       const inUse = calibrationAt(slot, frame);
@@ -1046,8 +1071,41 @@ function nearestPoint(camera, event) {
   return best;
 }
 
+function setByColours(slot, on) {
+  calibrating.byColours[slot] = on;
+  render();
+}
+
+// Find the board by its colours, now that the 20 was clicked at p.
+function findByColours(slot, p) {
+  const at = calibrating;
+  at.finding[slot] = true;
+  render();
+  saving = saving.then(async () => {
+    try {
+      state = await api("POST", `${base()}/calibrations/${slot + 1}/find`, { frame: at.frame, twenty: [round1(p[0]), round1(p[1])] });
+      showError(null);
+      const found = calibrationLabel(slot, at.frame);
+      at.points[slot] = clone([...found.points, found.bull]);
+      at.proposed[slot] = Array(21).fill(null);
+      at.accepted[slot] = new Set(found.accepted);
+      at.removed[slot] = new Set(found.points.flatMap((q, i) => q ? [] : [i]));
+      at.byColours[slot] = false;
+    } catch (e) {
+      showError(e);
+    }
+    at.finding[slot] = false;
+    render();
+  });
+}
+
 function calibrationClick(camera, event, p, button) {
   const slot = camera.slot;
+  if (calibrating.finding[slot]) return;
+  if (calibrating.byColours[slot]) {
+    if (button === 0) findByColours(slot, p);
+    return;
+  }
   const near = nearestPoint(camera, event);
   if (button === 2) {
     if (near == null) return;
@@ -1080,6 +1138,7 @@ function acceptProposed(slot) {
     if (follow) calibrating.accepted[slot].add(i);
   });
   calibrating.proposed[slot] = Array(21).fill(null);
+  calibrating.byColours[slot] = false;
   saveCalibration(slot);
 }
 
@@ -1088,6 +1147,7 @@ function clearCalibration(slot) {
   calibrating.proposed[slot] = Array(21).fill(null);
   calibrating.accepted[slot].clear();
   calibrating.removed[slot].clear();
+  calibrating.byColours[slot] = true;
   saveCalibration(slot);
 }
 
