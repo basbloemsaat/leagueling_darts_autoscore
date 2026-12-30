@@ -16,7 +16,7 @@ You need [uv](https://docs.astral.sh/uv/) and a copy of the leagueling darts aut
 
 ```sh
 curl -LsSf https://astral.sh/uv/install.sh | sh    # installs uv for your user
-git clone <repository URL> leagueling_darts_autoscore
+git clone https://github.com/basbloemsaat/leagueling_darts_autoscore.git
 cd leagueling_darts_autoscore
 ```
 

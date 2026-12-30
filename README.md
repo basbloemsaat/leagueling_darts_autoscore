@@ -78,7 +78,7 @@ uv run leagueling_darts_autoscore label /tmp/leagueling_darts_autoscore/recordin
 
 # Try the reporting client against the test Scorekeeper:
 uv run test-scorekeeper
-uv run python examples/fake_throws.py --board 3 --count 9
+uv run python examples/fake_throws.py --count 9
 ```
 
 A video file can also be used as a camera, which is handy for trying out footage. The JSON that leagueling darts autoscore POSTs to a Scorekeeper is described in [docs/scorekeeper-api.md](docs/scorekeeper-api.md).
